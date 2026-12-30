@@ -9,9 +9,9 @@ It keeps the two apart. It never says one caused the other, and it gives no comb
 
 ## Run it
 
-Open `dist\Daybreak\daybreak.exe`. Keep the four files in that folder together. Do not run it as administrator: menu tests are turned off if you do.
+Download the zip from the [latest release](https://github.com/MaxMil45/Daybreak/releases/latest), extract all of it, and open `daybreak.exe`. Keep the files in that folder together. Do not run it as administrator: menu tests are turned off if you do.
 
-There is no installer. The build is unsigned, so Windows may warn you if you copy it to another PC. It needs 64-bit Windows and the WebView2 runtime, which Windows 11 includes.
+There is no installer. The build is unsigned, so Windows may warn you the first time you open it. It needs 64-bit Windows and the WebView2 runtime, which Windows 11 includes.
 
 To look around first, choose **Open sample**. Everything in the sample is made up and stays apart from your data.
 
@@ -43,7 +43,7 @@ You need Rust 1.99 or later with the MSVC toolchain, the Visual Studio C++ build
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 ```
 
-This builds the interface, then the programs, and fills `dist\Daybreak`. By hand, build the interface first, because it is embedded in the program:
+This builds the interface, then the programs, and fills `dist\Daybreak` and zips it. By hand, build the interface first, because it is embedded in the program:
 
 ```powershell
 cd ui; npm ci; npm run build; cd ..
@@ -106,7 +106,7 @@ pair measured 37.77 ms. Keep the threshold provisional pending another PC.
 
 1. **Validate SleepLens on real hardware.** Compare two Modern Standby reports from different PCs with the Windows summaries. Check night boundaries, missing battery readings and duplicate imports. Keep only synthetic reproductions of discrepancies in Git.
 2. **Calibrate MenuBench.** Repeat the controlled fast and slow handlers on both machines. Record the spread across runs before deciding whether the 20 ms threshold below is useful.
-3. **Check the portable build.** Run the packaged test above on a clean Windows account. Verify that sample mode leaves personal history unchanged, deletion survives restart and the four files work outside the build tree.
+3. **Check the portable build.** Run the packaged test above on a clean Windows account. Verify that sample mode leaves personal history unchanged, deletion survives restart and the files work outside the build tree.
 
 Scores and remaining work are in the [readiness review](docs/READINESS_REVIEW.md).
 
@@ -116,3 +116,7 @@ Scores and remaining work are in the [readiness review](docs/READINESS_REVIEW.md
 - Battery values are what Windows reported. "Active for" is time, not energy.
 - Fewer than five similar nights gives no median. Fewer than three matching pairs gives no claim that a difference repeats.
 - Differences under 20 ms are called unclear. That number is an assumption.
+
+## Licence
+
+[MIT](LICENSE). The download also lists the licences of the libraries it uses.
