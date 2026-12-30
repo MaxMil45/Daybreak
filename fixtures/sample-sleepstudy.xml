@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fictional sample made for Daybreak. It was not recorded on any PC. -->
+<SleepStudy xmlns="http://schemas.microsoft.com/sleepstudy/2012">
+  <ReportInformation><ScanTime>2026-03-10T07:30:00Z</ScanTime><LocalScanTime>2026-03-10T07:30:00</LocalScanTime><ReportDuration>7</ReportDuration></ReportInformation>
+  <SystemInformation><ComputerName>SAMPLE-PC</ComputerName><SystemManufacturer>Fictional</SystemManufacturer><SystemProductName>Sample laptop</SystemProductName><OSBuild>26200.1 (sample)</OSBuild><ConnectedStandby>1</ConnectedStandby></SystemInformation>
+  <ScenarioInstances>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-03T23:00:00Z" LocalTimestamp="2026-03-03T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="51600" EntryFullCapacity="60000" ExitRemainingCapacity="50400" ExitFullCapacity="60000" LowPowerStateTime="139680000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="2" ActiveTime="2880000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-04T03:00:00Z" LocalTimestamp="2026-03-04T03:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="50400" EntryFullCapacity="60000" ExitRemainingCapacity="49200" ExitFullCapacity="60000" LowPowerStateTime="138240000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="3" ActiveTime="4320000000"/>
+        <TopBlocker Name="Fictional update service" Type="Activator" SegmentActiveTimePercent="1" ActiveTime="1440000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Active" TimeStamp="2026-03-04T07:00:00Z" LocalTimestamp="2026-03-04T07:00:00" Duration="576000000000" Ac="1" BatteryCountChanged="0" EntryRemainingCapacity="49200" EntryFullCapacity="60000" ExitRemainingCapacity="54000" ExitFullCapacity="60000"/>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-04T23:00:00Z" LocalTimestamp="2026-03-04T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="54000" EntryFullCapacity="60000" ExitRemainingCapacity="52800" ExitFullCapacity="60000" LowPowerStateTime="139680000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="2" ActiveTime="2880000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-05T03:00:00Z" LocalTimestamp="2026-03-05T03:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="52800" EntryFullCapacity="60000" ExitRemainingCapacity="51840" ExitFullCapacity="60000" LowPowerStateTime="138240000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="3" ActiveTime="4320000000"/>
+        <TopBlocker Name="Fictional update service" Type="Activator" SegmentActiveTimePercent="1" ActiveTime="1440000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Active" TimeStamp="2026-03-05T07:00:00Z" LocalTimestamp="2026-03-05T07:00:00" Duration="576000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="51840" EntryFullCapacity="60000" ExitRemainingCapacity="49200" ExitFullCapacity="60000"/>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-05T23:00:00Z" LocalTimestamp="2026-03-05T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="49200" EntryFullCapacity="60000" ExitRemainingCapacity="48000" ExitFullCapacity="60000" LowPowerStateTime="139680000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="2" ActiveTime="2880000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-06T03:00:00Z" LocalTimestamp="2026-03-06T03:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="46560" ExitFullCapacity="60000" LowPowerStateTime="138240000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="3" ActiveTime="4320000000"/>
+        <TopBlocker Name="Fictional update service" Type="Activator" SegmentActiveTimePercent="1" ActiveTime="1440000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Active" TimeStamp="2026-03-06T07:00:00Z" LocalTimestamp="2026-03-06T07:00:00" Duration="576000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="46560" EntryFullCapacity="60000" ExitRemainingCapacity="36000" ExitFullCapacity="60000"/>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-06T23:00:00Z" LocalTimestamp="2026-03-06T23:00:00" Duration="144000000000" Ac="1" BatteryCountChanged="0" EntryRemainingCapacity="36000" EntryFullCapacity="60000" ExitRemainingCapacity="45000" ExitFullCapacity="60000" LowPowerStateTime="139680000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="2" ActiveTime="2880000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-07T03:00:00Z" LocalTimestamp="2026-03-07T03:00:00" Duration="144000000000" Ac="1" BatteryCountChanged="0" EntryRemainingCapacity="45000" EntryFullCapacity="60000" ExitRemainingCapacity="57600" ExitFullCapacity="60000" LowPowerStateTime="138240000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="3" ActiveTime="4320000000"/>
+        <TopBlocker Name="Fictional update service" Type="Activator" SegmentActiveTimePercent="1" ActiveTime="1440000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Active" TimeStamp="2026-03-07T07:00:00Z" LocalTimestamp="2026-03-07T07:00:00" Duration="576000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="57600" EntryFullCapacity="60000" ExitRemainingCapacity="50400" ExitFullCapacity="60000"/>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-07T23:00:00Z" LocalTimestamp="2026-03-07T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="50400" EntryFullCapacity="60000" ExitRemainingCapacity="49200" ExitFullCapacity="60000" LowPowerStateTime="139680000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="2" ActiveTime="2880000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-08T03:00:00Z" LocalTimestamp="2026-03-08T03:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="49200" EntryFullCapacity="60000" ExitRemainingCapacity="48000" ExitFullCapacity="60000" LowPowerStateTime="138240000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="3" ActiveTime="4320000000"/>
+        <TopBlocker Name="Fictional update service" Type="Activator" SegmentActiveTimePercent="1" ActiveTime="1440000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Active" TimeStamp="2026-03-08T07:00:00Z" LocalTimestamp="2026-03-08T07:00:00" Duration="576000000000" Ac="1" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="52800" ExitFullCapacity="60000"/>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-08T23:00:00Z" LocalTimestamp="2026-03-08T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="52800" EntryFullCapacity="60000" ExitRemainingCapacity="51600" ExitFullCapacity="60000" LowPowerStateTime="139680000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="2" ActiveTime="2880000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-09T03:00:00Z" LocalTimestamp="2026-03-09T03:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="51600" EntryFullCapacity="60000" ExitRemainingCapacity="50100" ExitFullCapacity="60000" LowPowerStateTime="138240000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="3" ActiveTime="4320000000"/>
+        <TopBlocker Name="Fictional update service" Type="Activator" SegmentActiveTimePercent="1" ActiveTime="1440000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Active" TimeStamp="2026-03-09T07:00:00Z" LocalTimestamp="2026-03-09T07:00:00" Duration="576000000000" Ac="1" BatteryCountChanged="0" EntryRemainingCapacity="50100" EntryFullCapacity="60000" ExitRemainingCapacity="50400" ExitFullCapacity="60000"/>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-09T23:00:00Z" LocalTimestamp="2026-03-09T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="50400" EntryFullCapacity="60000" ExitRemainingCapacity="49200" ExitFullCapacity="60000" LowPowerStateTime="139680000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="2" ActiveTime="2880000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Sleep" TimeStamp="2026-03-10T03:00:00Z" LocalTimestamp="2026-03-10T03:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="49200" EntryFullCapacity="60000" ExitRemainingCapacity="43200" ExitFullCapacity="60000" LowPowerStateTime="87840000000">
+      <TopBlockers>
+        <TopBlocker Name="Fictional network adapter" Type="Device" SegmentActiveTimePercent="24" ActiveTime="34560000000"/>
+        <TopBlocker Name="Fictional update service" Type="Activator" SegmentActiveTimePercent="9" ActiveTime="12960000000"/>
+      </TopBlockers>
+    </OsStateInstance>
+    <OsStateInstance Type="Active" TimeStamp="2026-03-10T07:00:00Z" LocalTimestamp="2026-03-10T07:00:00" Duration="18000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="43200" EntryFullCapacity="60000" ExitRemainingCapacity="42000" ExitFullCapacity="60000"/>
+  </ScenarioInstances>
+</SleepStudy>

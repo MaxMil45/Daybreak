@@ -1,0 +1,145 @@
+use case_engine::nights::NightVerdict;
+use case_engine::pairs::PairVerdict;
+use casebook::*;
+use store::{Experiment, Probe, Store};
+
+fn latest() -> morning::Morning {
+    morning::load(&sample::store().unwrap(), None).unwrap().unwrap()
+}
+
+#[test]
+fn the_sample_tells_the_designed_story() {
+    let m = latest();
+    assert_eq!((m.window.as_str(), m.length.as_str(), m.power), ("23:00 – 07:00", "8 h", "On battery"));
+    assert_eq!(m.sleep.value, "−12 pts");
+    assert_eq!(m.comparison.verdict, NightVerdict::AboveRange);
+    assert_eq!((m.comparison.pct_per_hour, m.matches.len()), (Some(1.5), 5));
+    assert!((m.comparison.median_pct_per_hour.unwrap() - 0.5).abs() < 1e-9);
+    assert_eq!(m.excluded_text, ["1 not on battery the whole time"]);
+    assert_eq!(m.biggest_drop.as_deref(), Some("The largest drop was 10 pts between 03:00 and 07:00."));
+    assert_eq!(m.menu.value, "840 ms");
+    assert_eq!(m.menu.bars[1].text, "90 ms");
+    assert_eq!(m.probes.iter().map(|p| p.since_resume_ms.unwrap() / 1000).collect::<Vec<_>>(), [60, 660]);
+    assert_eq!(m.headline, "Two things stood out this morning.");
+    let list = retest::list(&sample::store().unwrap(), 0).unwrap();
+    let r = list[0].result.as_ref().unwrap();
+    assert_eq!((r.summary.verdict, r.summary.pairs), (PairVerdict::NeedsAnotherTest, 2));
+}
+
+#[test]
+fn nothing_claims_a_cause_or_adds_a_score() {
+    let store = sample::store().unwrap();
+    let nights = store.nights().unwrap();
+    for n in &nights {
+        let m = morning::load(&store, Some(n.id)).unwrap().unwrap();
+        let text = export::markdown(&m, &export::Options { sample: true, activity_names: true, private_words: &[] }).to_lowercase();
+        for word in ["because of cloud", "due to", "responsible", "culprit", "health score", "suspect"] {
+            assert!(!text.contains(word), "{word}");
+        }
+    }
+}
+
+#[test]
+fn a_charging_night_has_no_drain_figure_and_no_invented_menu_test() {
+    let store = sample::store().unwrap();
+    let night = store.nights().unwrap().into_iter().find(|n| n.power_source == case_engine::nights::PowerSource::Ac).unwrap();
+    let m = morning::load(&store, Some(night.id)).unwrap().unwrap();
+    assert_eq!((m.sleep.evidence, m.menu.evidence), (Evidence::Unavailable, Evidence::Unavailable));
+    assert_eq!(m.comparison.pct_per_hour, None);
+    assert!(m.menu.text.contains("cannot be reconstructed"));
+}
+
+fn run(id: i64, started: i64, role: &str, ms: f64) -> Probe {
+    Probe {
+        id, started_utc: started, offset_min: 0, resume_utc: None, handler_id: "h".into(), handler_name: "H".into(), handler_company: None, handler_version: Some("1".into()),
+        controlled: false, arch: "x64".into(), fixture: ".txt".into(), flags: 0, worker_mode: "w".into(), on_ac: Some(true), network: Some("online".into()), os_build: Some("1".into()),
+        status: "completed".into(), phase: None, code: None, activation_us: Some(0.0), initialization_us: Some(0.0), construction_us: Some(ms * 1000.0), items: Some(1),
+        deadline_ms: 10_000, experiment_id: Some(1), role: Some(role.into()),
+    }
+}
+fn change(kind: &str) -> Experiment {
+    Experiment { id: 1, created_utc: 0, kind: "change".into(), changed: kind.into(), note: "".into(), handler_id: Some("h".into()), handler_name: None, fixture: None, baseline_case: None, state: "open".into(), reason: None }
+}
+
+#[test]
+fn only_the_declared_change_may_differ() {
+    let mut runs: Vec<Probe> = (0..3).map(|i| run(i, i, "before", 500.0)).chain((3..6).map(|i| run(i, i, "after", 100.0))).collect();
+    runs[3..].iter_mut().for_each(|p| p.handler_version = Some("2".into()));
+    let ok = retest::change_pairs(&change("handler_update"), &runs);
+    assert_eq!(ok.summary.verdict, PairVerdict::DifferenceObserved);
+    assert_eq!(ok.text, "The before test was slower in all 3 pairs, median paired difference +400 ms.");
+    let undeclared = retest::change_pairs(&change("settings"), &runs);
+    assert_eq!(undeclared.summary.verdict, PairVerdict::NotComparable);
+    assert_eq!(undeclared.excluded.len(), 3);
+    // A mixed half is not averaged together.
+    runs[4].handler_version = Some("3".into());
+    assert_eq!(retest::change_pairs(&change("handler_update"), &runs).summary.pairs, 2);
+}
+
+#[test]
+fn a_timeout_stays_in_the_pairs_and_a_crash_does_not() {
+    let mut runs: Vec<Probe> = (0..3).map(|i| run(i, i, "before", 500.0)).chain((3..6).map(|i| run(i, i, "after", 100.0))).collect();
+    runs[0] = Probe { status: "timed_out".into(), construction_us: None, phase: Some("menu_construction".into()), ..runs[0].clone() };
+    let v = retest::change_pairs(&change("nothing"), &runs);
+    assert_eq!((v.summary.pairs, v.summary.censored), (3, 1));
+    assert_eq!(v.pairs[0].difference, "at least +9900 ms");
+    runs[0].status = "crashed".into();
+    let v = retest::change_pairs(&change("nothing"), &runs);
+    assert_eq!((v.summary.pairs, v.excluded.len()), (2, 1));
+}
+
+#[test]
+fn a_test_is_linked_by_time_and_never_to_two_nights() {
+    let mut store = Store::in_memory().unwrap();
+    store.add_report(&sleep_import::parse(sample::XML).unwrap(), None).unwrap();
+    let nights = store.nights().unwrap();
+    let base = Probe { experiment_id: None, role: None, ..run(0, nights[1].resume_utc + 3_600_000, "", 50.0) };
+    let far = Probe { started_utc: nights[0].resume_utc + 20 * 3_600_000, ..base.clone() };
+    let wrong_resume = Probe { resume_utc: Some(nights[0].resume_utc + 3_600_000), started_utc: nights[0].resume_utc + 3_700_000, ..base.clone() };
+    for p in [&base, &far, &wrong_resume] {
+        store.add_probe(p).unwrap();
+    }
+    let h = history::load(&store).unwrap();
+    assert_eq!((h.entries[0].probes.len(), h.entries[1].probes.len(), h.loose.len()), (0, 1, 2));
+    assert!(!h.entries[1].probes[0].resume_verified);
+}
+
+#[test]
+fn export_removes_seeded_identities() {
+    let mut m = latest();
+    m.intervals[0].activities[0].name = "C:\\Users\\Alice Example\\secret\\sync.exe".into();
+    m.intervals[1].activities[0].name = "ALICE EXAMPLE's headphones | <script>".into();
+    m.intervals[0].entry_reason = Some("DESKTOP-A1B2C3 asked".into());
+    m.probes[0].probe.handler_name = "Tool on desktop-a1b2c3".into();
+    m.probes[1].probe.handler_name = "D:\\Work\\Alice Example\\menu.dll".into();
+    m.probes[0].probe.handler_id = "registered:11111111-2222".into();
+    let words = ["Alice Example".to_owned(), "DESKTOP-A1B2C3".to_owned()];
+    for names in [false, true] {
+        let text = export::markdown(&m, &export::Options { sample: false, activity_names: names, private_words: &words });
+        let lower = text.to_lowercase();
+        for secret in ["alice", "desktop-a1b2c3", "\\users", "c:\\", "d:\\", "secret", "11111111", "<script>", "sample-pc"] {
+            assert!(!lower.contains(secret), "{secret} leaked:\n{text}");
+        }
+        assert_eq!(text.contains("sync.exe"), names);
+        assert!(text.contains("menu.dll"));
+    }
+    let sample = export::markdown(&latest(), &export::Options { sample: true, activity_names: false, private_words: &[] });
+    assert!(sample.contains("**Sample data.**"));
+    assert!(sample.contains("| 07:01 | 60 s (seen by Daybreak) | Cloud Box (fictional) | 4.2 (sample) | .pdf | 40 ms | 100 ms | 700 ms | 840 ms |"), "{sample}");
+}
+
+#[test]
+fn numbers_are_short_and_signed_correctly() {
+    assert_eq!([num(12.0), num(1.5), num(0.5), num(0.046), num(-0.0), num(840.4), num(100.0)], ["12", "1.5", "0.5", "0.05", "0", "840", "100"]);
+}
+
+#[test]
+fn export_escapes_markdown_and_ignores_short_private_words() {
+    let mut m = latest();
+    // `#` is treated as a device-path separator by `clean_name`, so it becomes " device ".
+    m.intervals[0].activities[0].name = "Mod|A `b` *c* _d_ [e] #f !g <h> &i".into();
+    let words = ["in".to_owned(), "a".to_owned(), "".to_owned()];
+    let text = export::markdown(&m, &export::Options { sample: true, activity_names: true, private_words: &words });
+    assert!(!text.contains("[removed]"));
+    assert!(text.contains(r"Mod\|A \`b\` \*c\* \_d\_ \[e\]  device f \!g &lt;h&gt; &amp;i"), "{text}");
+}

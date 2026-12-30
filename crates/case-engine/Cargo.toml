@@ -1,0 +1,11 @@
+[package]
+name = "case-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure calculations: nights, comparisons, paired observations and the resume retest state machine"
+
+[dependencies]
+serde.workspace = true
+sleep-import.workspace = true

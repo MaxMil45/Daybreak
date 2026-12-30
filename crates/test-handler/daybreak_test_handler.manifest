@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="Daybreak.TestHandler" version="1.0.0.0" processorArchitecture="amd64"/>
+  <file name="daybreak_test_handler.dll">
+    <comClass description="Daybreak test handler: steady" clsid="{DA1B4EA0-0000-4000-8000-000000000001}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: slow_build" clsid="{DA1B4EA0-0000-4000-8000-000000000002}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: slow_init" clsid="{DA1B4EA0-0000-4000-8000-000000000003}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: fails" clsid="{DA1B4EA0-0000-4000-8000-000000000004}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: crashes" clsid="{DA1B4EA0-0000-4000-8000-000000000005}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: hangs" clsid="{DA1B4EA0-0000-4000-8000-000000000006}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: empty" clsid="{DA1B4EA0-0000-4000-8000-000000000007}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: shows_window" clsid="{DA1B4EA0-0000-4000-8000-000000000008}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: noisy" clsid="{DA1B4EA0-0000-4000-8000-000000000009}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: hangs_on_release" clsid="{DA1B4EA0-0000-4000-8000-00000000000A}" threadingModel="Apartment"/>
+    <comClass description="Daybreak test handler: exits" clsid="{DA1B4EA0-0000-4000-8000-00000000000B}" threadingModel="Apartment"/>
+  </file>
+</assembly>

@@ -1,0 +1,12 @@
+[package]
+name = "sleep-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Size-limited, offline parser for powercfg /sleepstudy /xml reports"
+
+[dependencies]
+serde.workspace = true
+chrono.workspace = true
+roxmltree = "0.21"

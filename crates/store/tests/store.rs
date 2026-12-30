@@ -1,0 +1,114 @@
+use sleep_import::parse;
+use store::*;
+
+const HOUR: i64 = 36_000_000_000;
+fn report(pc: &str, start: &str, hours: i64) -> sleep_import::Report {
+    parse(
+        format!(
+            r#"<SleepStudy xmlns="{}"><ReportInformation><ScanTime>2026-03-10T09:00:00Z</ScanTime><LocalScanTime>2026-03-10T09:00:00</LocalScanTime></ReportInformation>
+<SystemInformation><ComputerName>{pc}</ComputerName><OSBuild>26300.1</OSBuild></SystemInformation><ScenarioInstances>
+<OsStateInstance Type="Sleep" LocalTimestamp="{start}" Duration="{}" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="45000" ExitFullCapacity="60000">
+<TopBlockers><TopBlocker Name="C:\Users\alice\tool.exe" Type="App" SegmentActiveTimePercent="4" ActiveTime="{HOUR}"/></TopBlockers></OsStateInstance>
+</ScenarioInstances></SleepStudy>"#,
+            sleep_import::NAMESPACE,
+            hours * HOUR
+        )
+        .as_bytes(),
+    )
+    .unwrap()
+}
+const NOW: i64 = 1_773_133_200_000; // 2026-03-10T09:00Z
+
+fn probe(started: i64) -> Probe {
+    Probe {
+        id: 0, started_utc: started, offset_min: 0, resume_utc: None, handler_id: "controlled:1".into(), handler_name: "Steady".into(), handler_company: None,
+        handler_version: Some("1".into()), controlled: true, arch: "x64".into(), fixture: ".txt".into(), flags: 0, worker_mode: "m".into(), on_ac: Some(true),
+        network: Some("offline".into()), os_build: None, status: "completed".into(), phase: None, code: None, activation_us: Some(1.5), initialization_us: Some(2.0),
+        construction_us: Some(3.0), items: Some(2), deadline_ms: 10_000, experiment_id: None, role: None,
+    }
+}
+
+#[test]
+fn round_trips_and_does_not_duplicate() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.db");
+    let first = {
+        let mut s = Store::open(&path).unwrap();
+        let a = s.add_report(&report("SECRET-PC", "2026-03-09T23:00:00", 8), Some(NOW)).unwrap();
+        assert_eq!((a.added, a.already_known), (1, 0));
+        let again = s.add_report(&report("SECRET-PC", "2026-03-09T23:00:00", 8), Some(NOW)).unwrap();
+        assert_eq!((again.added, again.already_known, again.latest_case), (0, 1, a.latest_case));
+        s.nights().unwrap()
+    };
+    let mut s = Store::open(&path).unwrap();
+    let nights = s.nights().unwrap();
+    assert_eq!(nights, first);
+    assert_eq!(nights[0].intervals[0].activities[0].name, "tool.exe");
+    let id = s.add_probe(&probe(NOW)).unwrap();
+    assert_eq!(s.probes().unwrap(), [Probe { id, ..probe(NOW) }]);
+    drop(s);
+    let raw = std::fs::read(&path).unwrap();
+    for secret in ["SECRET-PC", "alice", "Users"] {
+        assert!(!raw.windows(secret.len()).any(|w| w == secret.as_bytes()), "{secret} was written to disk");
+    }
+}
+
+#[test]
+fn the_longer_version_of_a_night_wins_and_keeps_its_id() {
+    let mut s = Store::in_memory().unwrap();
+    let cut = s.add_report(&report("A", "2026-03-10T03:00:00", 4), Some(NOW)).unwrap();
+    let full = s.add_report(&report("A", "2026-03-09T23:00:00", 8), Some(NOW)).unwrap();
+    assert_eq!(cut.latest_case, full.latest_case);
+    assert_eq!(s.nights().unwrap().len(), 1);
+    assert_eq!(s.nights().unwrap()[0].hours(), 8.0);
+    s.add_report(&report("A", "2026-03-10T03:00:00", 4), Some(NOW)).unwrap();
+    assert_eq!(s.nights().unwrap()[0].hours(), 8.0);
+    s.add_report(&report("B", "2026-03-09T23:00:00", 8), Some(NOW)).unwrap();
+    let nights = s.nights().unwrap();
+    assert_eq!(nights.len(), 2);
+    assert_ne!(nights[0].device, nights[1].device);
+}
+
+#[test]
+fn retention_delete_and_clear() {
+    let day = 86_400_000;
+    let mut s = Store::in_memory().unwrap();
+    let old = s.add_report(&report("A", "2026-01-09T23:00:00", 8), Some(NOW)).unwrap();
+    assert_eq!((old.added, old.too_old), (0, 1));
+    let id = s.add_report(&report("A", "2026-03-09T23:00:00", 8), Some(NOW)).unwrap().latest_case.unwrap();
+    let (p1, _p2) = (s.add_probe(&probe(NOW)).unwrap(), s.add_probe(&probe(NOW - 10 * day)).unwrap());
+    s.set_retention(7, NOW).unwrap();
+    assert_eq!(s.probes().unwrap().len(), 1);
+    assert!(s.set_retention(9999, NOW).is_err());
+    s.delete_night(id, &[p1]).unwrap();
+    assert!(s.nights().unwrap().is_empty() && s.probes().unwrap().is_empty());
+    s.add_probe(&probe(NOW)).unwrap();
+    s.clear_all().unwrap();
+    assert!(s.probes().unwrap().is_empty());
+    assert_eq!(s.retention_days().unwrap(), 7);
+}
+
+#[test]
+fn deleted_text_is_overwritten_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.db");
+    let mut s = Store::open(&path).unwrap();
+    let id = s.add_probe(&Probe { handler_name: "UNIQUEMARKER".into(), ..probe(NOW) }).unwrap();
+    s.delete_probe(id).unwrap();
+    drop(s);
+    assert!(!std::fs::read(&path).unwrap().windows(12).any(|w| w == b"UNIQUEMARKER"));
+}
+
+#[test]
+fn an_armed_test_does_not_survive_a_restart_and_newer_files_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.db");
+    let mut s = Store::open(&path).unwrap();
+    let e = Experiment { id: 0, created_utc: NOW, kind: "resume_pair".into(), changed: "".into(), note: "".into(), handler_id: None, handler_name: None, fixture: None, baseline_case: None, state: "armed".into(), reason: None };
+    s.add_experiment(&e).unwrap();
+    assert_eq!(s.close_stale_tests().unwrap(), 1);
+    assert_eq!(s.experiments().unwrap()[0].reason.as_deref(), Some("app_restarted"));
+    drop(s);
+    rusqlite::Connection::open(&path).unwrap().pragma_update(None, "user_version", 99).unwrap();
+    assert!(matches!(Store::open(&path), Err(Error::NewerSchema(99))));
+}

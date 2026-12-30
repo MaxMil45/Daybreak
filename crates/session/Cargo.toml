@@ -1,0 +1,23 @@
+[package]
+name = "session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Everything the window can ask for: consent, menu tests, wake pairs, reports"
+
+[dependencies]
+serde.workspace = true
+chrono.workspace = true
+case-engine.workspace = true
+casebook.workspace = true
+menu-worker.workspace = true
+sleep-import.workspace = true
+store.workspace = true
+windows-registry = "0.6"
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Power",
+  "Win32_System_StationsAndDesktops", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+tempfile = "3"
