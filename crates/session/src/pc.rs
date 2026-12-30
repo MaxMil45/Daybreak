@@ -5,7 +5,7 @@ use windows::Win32::Networking::WinSock::{
     NetworkConnectivityLevelHintConstrainedInternetAccess, NetworkConnectivityLevelHintInternetAccess, NetworkConnectivityLevelHintLocalAccess,
     NetworkConnectivityLevelHintNone, NL_NETWORK_CONNECTIVITY_HINT,
 };
-use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::Power::{GetPwrCapabilities, GetSystemPowerStatus, SYSTEM_POWER_CAPABILITIES, SYSTEM_POWER_STATUS};
 use windows::Win32::System::StationsAndDesktops::{CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, UOI_NAME};
 
 fn power() -> Option<SYSTEM_POWER_STATUS> {
@@ -26,6 +26,12 @@ pub fn has_battery() -> Option<bool> {
         255 => None,
         f => Some(f & 128 == 0),
     }
+}
+
+/// Whether this PC has Modern Standby. Asks Windows directly, so the display language does not matter.
+pub fn modern_standby() -> Option<bool> {
+    let mut c = SYSTEM_POWER_CAPABILITIES::default();
+    unsafe { GetPwrCapabilities(&mut c) }.then_some(c.AoAc)
 }
 
 pub fn network() -> Option<String> {
@@ -74,4 +80,12 @@ pub fn private_words() -> Vec<String> {
     words.sort_by_key(|w| std::cmp::Reverse(w.len()));
     words.dedup();
     words
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_says_whether_this_pc_has_modern_standby() {
+        assert!(super::modern_standby().is_some());
+    }
 }

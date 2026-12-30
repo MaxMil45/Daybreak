@@ -83,6 +83,19 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
     }
     line(String::new());
     line(format!("Similar nights used: {}. Left out: {}.", m.matches.len(), if m.excluded_text.is_empty() { "none".into() } else { m.excluded_text.join("; ") }));
+    if !m.matches.is_empty() {
+        line(String::new());
+        line("Comparison nights use the same PC, sleep mode and session rules, within 30 days and 25% of this night's duration.".into());
+        let different = m.matches.iter().filter(|night| night.os_differs).count();
+        if different > 0 {
+            line(format!("Comparison nights with a different Windows build: {different}."));
+        }
+        if let Some(median) = m.comparison.median_pct_per_hour {
+            line(format!("Median drain: {} percentage points per hour.", num(median)));
+        } else {
+            line(format!("No median yet. At least {} matching nights are required.", m.comparison.needed));
+        }
+    }
     let activity: usize = m.intervals.iter().map(|i| i.activities.len()).sum();
     if activity > 0 && o.activity_names {
         line(String::new());

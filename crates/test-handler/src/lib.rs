@@ -26,6 +26,9 @@ const SHOWS_WINDOW: u8 = 8;
 const NOISY: u8 = 9;
 const HANGS_ON_RELEASE: u8 = 10;
 const EXITS: u8 = 11;
+const CONTROL_40: u8 = 12;
+const CONTROL_55: u8 = 13;
+const CONTROL_65: u8 = 14;
 
 fn forever() -> ! {
     loop {
@@ -74,7 +77,9 @@ impl IShellExtInit_Impl for Handler_Impl {
 impl IContextMenu_Impl for Handler_Impl {
     fn QueryContextMenu(&self, menu: HMENU, index: u32, first: u32, _last: u32, _flags: u32) -> HRESULT {
         match self.mode {
-            STEADY => sleep(Duration::from_millis(40)),
+            STEADY | CONTROL_40 => sleep(Duration::from_millis(40)),
+            CONTROL_55 => sleep(Duration::from_millis(55)),
+            CONTROL_65 => sleep(Duration::from_millis(65)),
             SLOW_BUILD => sleep(Duration::from_millis(700)),
             CRASHES => unsafe { RaiseException(0xC000_0005, 1, None) },
             HANGS => forever(),
@@ -138,7 +143,7 @@ unsafe extern "system" fn DllGetClassObject(clsid: *const GUID, iid: *const GUID
     *object = std::ptr::null_mut();
     let value = (*clsid).to_u128();
     let mode = (value & 0xff) as u8;
-    if value & !0xff != BASE.to_u128() || !(STEADY..=EXITS).contains(&mode) {
+    if value & !0xff != BASE.to_u128() || !(STEADY..=CONTROL_65).contains(&mode) {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
     let factory: IClassFactory = Factory(mode).into();

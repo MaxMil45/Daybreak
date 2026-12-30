@@ -36,6 +36,73 @@ fn workers_alive() -> usize {
 }
 
 #[test]
+#[ignore = "manual controlled timing trial; run twice on each PC"]
+fn alternating_controlled_timings() {
+    let _guard = serial();
+    let mut fast = Vec::new();
+    let mut slow = Vec::new();
+    let mut timeouts = 0;
+    let mut failures = 0;
+    let mut reversed = 0;
+    for pair in 0..6 {
+        let order = if pair % 2 == 0 { [1, 2] } else { [2, 1] };
+        let mut values = [None; 2];
+        for mode in order {
+            let result = probe(mode, 5000);
+            match (&result.status, result.total_us()) {
+                (Status::Completed, Some(us)) => {
+                    let ms = us / 1000.0;
+                    values[mode as usize - 1] = Some(ms);
+                    if mode == 1 { fast.push(ms); } else { slow.push(ms); }
+                }
+                (Status::TimedOut, _) => timeouts += 1,
+                _ => failures += 1,
+            }
+        }
+        println!("pair {} order {order:?} fast/slow ms {values:?}", pair + 1);
+        if let [Some(a), Some(b)] = values {
+            if a >= b { reversed += 1; }
+        }
+    }
+    for (label, values) in [("fast", &mut fast), ("slow", &mut slow)] {
+        values.sort_by(f64::total_cmp);
+        let n = values.len();
+        if n > 0 {
+            let median = (values[(n - 1) / 2] + values[n / 2]) / 2.0;
+            println!("{label} n={n} median={median:.2} ms range={:.2}..{:.2} ms", values[0], values[n - 1]);
+        }
+    }
+    println!("timeouts={timeouts} failures={failures} reversed_or_tied={reversed}");
+    assert_eq!((fast.len(), slow.len()), (6, 6), "incomplete trial");
+    assert!(fast[5] < slow[0], "unclear separation between the controls");
+}
+
+#[test]
+#[ignore = "manual calibration with controlled delays bracketing 20 ms"]
+fn near_threshold_timings() {
+    let _guard = serial();
+    for (mode, nominal) in [(13, 15), (14, 25)] {
+        let mut differences = Vec::new();
+        for pair in 0..6 {
+            let order = if pair % 2 == 0 { [12, mode] } else { [mode, 12] };
+            let mut delta = 0.0;
+            for control in order {
+                let result = probe(control, 5000);
+                assert_eq!(result.status, Status::Completed, "{result:?}");
+                delta += ms(result.total_us()) * if control == 12 { -1.0 } else { 1.0 };
+            }
+            differences.push(delta);
+        }
+        differences.sort_by(f64::total_cmp);
+        let median = (differences[2] + differences[3]) / 2.0;
+        let wrong = differences.iter().filter(|d| (**d >= 20.0) != (nominal >= 20)).count();
+        println!("nominal={nominal} ms median={median:.2} range={:.2}..{:.2} wrong_side={wrong}/6",
+            differences[0], differences[5]);
+        assert_eq!(wrong, 0, "a {nominal} ms difference landed on the wrong side of 20 ms: {differences:?}");
+    }
+}
+
+#[test]
 fn known_delays_land_in_the_right_phase() {
     let _guard = serial();
     let steady = probe(1, 5000);
@@ -75,6 +142,7 @@ fn a_hang_is_stopped_at_the_deadline_and_leaves_nothing_running() {
     assert_eq!(hung.total_us(), None, "a timeout must not look like a measurement");
     assert!(start.elapsed() >= Duration::from_millis(800) && start.elapsed() < Duration::from_secs(5));
     assert_eq!(workers_alive(), 0);
+    assert_eq!(probe(1, 5000).status, Status::Completed);
 }
 
 #[test]

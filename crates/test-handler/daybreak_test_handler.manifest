@@ -13,5 +13,8 @@
     <comClass description="Daybreak test handler: noisy" clsid="{DA1B4EA0-0000-4000-8000-000000000009}" threadingModel="Apartment"/>
     <comClass description="Daybreak test handler: hangs_on_release" clsid="{DA1B4EA0-0000-4000-8000-00000000000A}" threadingModel="Apartment"/>
     <comClass description="Daybreak test handler: exits" clsid="{DA1B4EA0-0000-4000-8000-00000000000B}" threadingModel="Apartment"/>
+    <comClass description="Daybreak control 40 ms" clsid="{DA1B4EA0-0000-4000-8000-00000000000C}" threadingModel="Apartment"/>
+    <comClass description="Daybreak control 55 ms" clsid="{DA1B4EA0-0000-4000-8000-00000000000D}" threadingModel="Apartment"/>
+    <comClass description="Daybreak control 65 ms" clsid="{DA1B4EA0-0000-4000-8000-00000000000E}" threadingModel="Apartment"/>
   </file>
 </assembly>

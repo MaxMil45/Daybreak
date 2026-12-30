@@ -15,6 +15,9 @@ fn the_sample_tells_the_designed_story() {
     assert_eq!(m.comparison.verdict, NightVerdict::AboveRange);
     assert_eq!((m.comparison.pct_per_hour, m.matches.len()), (Some(1.5), 5));
     assert!((m.comparison.median_pct_per_hour.unwrap() - 0.5).abs() < 1e-9);
+    assert_eq!(m.excluded_nights.len(), 1);
+    assert!(!m.excluded_nights[0].0.is_empty());
+    assert_eq!(m.excluded_nights[0].1, "not on battery the whole time");
     assert_eq!(m.excluded_text, ["1 not on battery the whole time"]);
     assert_eq!(m.biggest_drop.as_deref(), Some("The largest drop was 10 pts between 03:00 and 07:00."));
     assert_eq!(m.menu.value, "840 ms");
@@ -125,6 +128,8 @@ fn export_removes_seeded_identities() {
     }
     let sample = export::markdown(&latest(), &export::Options { sample: true, activity_names: false, private_words: &[] });
     assert!(sample.contains("**Sample data.**"));
+    assert!(sample.contains("Median drain: 0.5 percentage points per hour."));
+    assert!(sample.contains("within 30 days"));
     assert!(sample.contains("| 07:01 | 60 s (seen by Daybreak) | Cloud Box (fictional) | 4.2 (sample) | .pdf | 40 ms | 100 ms | 700 ms | 840 ms |"), "{sample}");
 }
 
@@ -142,4 +147,12 @@ fn export_escapes_markdown_and_ignores_short_private_words() {
     let text = export::markdown(&m, &export::Options { sample: true, activity_names: true, private_words: &words });
     assert!(!text.contains("[removed]"));
     assert!(text.contains(r"Mod\|A \`b\` \*c\* \_d\_ \[e\]  device f \!g &lt;h&gt; &amp;i"), "{text}");
+}
+
+#[test]
+fn non_sample_export_omits_sample_banner_and_keeps_cohort_summary() {
+    let text = export::markdown(&latest(), &export::Options { sample: false, activity_names: false, private_words: &[] });
+    assert!(!text.contains("**Sample data.**"));
+    assert!(text.contains("Median drain: 0.5 percentage points per hour."));
+    assert!(text.contains("within 30 days"));
 }

@@ -75,11 +75,40 @@ For the packaged copy: `node e2e/app.mjs ..\dist\Daybreak\daybreak.exe`. Close D
 | `ui` | The TypeScript interface and its end-to-end check |
 | `docs` | The original design, feasibility notes and prototype |
 
+## Controlled timing trial
+
+After building the worker and bundled test handler, run
+`cargo test -p menu-worker --test worker alternating_controlled_timings -- --ignored --nocapture`.
+This times six pairs in alternating order. Record the output with the Windows
+build and power mode. Repeat in a separate session and on another PC. The
+controls differ by hundreds of milliseconds, so separating them cannot
+establish whether the 20 ms boundary is reliable.
+
+### Initial local result
+
+On 30 December 2026, Windows build 26300 on AC power, the debug worker
+completed six pairs. The fast control took a median 71.69 ms (71.21 to
+71.96 ms), the slow control 701.07 ms (700.71 to 701.27 ms). There were no
+timeouts, failures, ties or reversed pairs. This is a single-machine check.
+The separate timeout test also confirmed the next probe could run.
+
+### Near-threshold controls
+
+Build with `cargo build -p daybreak-test-handler -p menu-worker`, then run
+`cargo test -p menu-worker --test worker near_threshold_timings -- --ignored --nocapture`.
+The test compares a 40 ms construction delay against 55 and 65 ms in both
+orders. On the same PC, two local runs on 30 December gave median differences
+of 15.16 and 14.93 ms for the 15 ms control, and 25.02 and 25.02 ms for the
+25 ms control. All 24 pairs fell on the expected side of 20 ms. One 25 ms
+pair measured 37.77 ms. Keep the threshold provisional pending another PC.
+
 ## Release roadmap
 
 1. **Validate SleepLens on real hardware.** Compare two Modern Standby reports from different PCs with the Windows summaries. Check night boundaries, missing battery readings and duplicate imports. Keep only synthetic reproductions of discrepancies in Git.
 2. **Calibrate MenuBench.** Repeat the controlled fast and slow handlers on both machines. Record the spread across runs before deciding whether the 20 ms threshold below is useful.
 3. **Check the portable build.** Run the packaged test above on a clean Windows account. Verify that sample mode leaves personal history unchanged, deletion survives restart and the four files work outside the build tree.
+
+Scores and remaining work are in the [readiness review](docs/READINESS_REVIEW.md).
 
 ## Limits
 

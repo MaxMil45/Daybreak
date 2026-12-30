@@ -4,7 +4,7 @@ export type Workspace = 'real' | 'sample'
 export type Evidence = 'Measured' | 'Reported by Windows' | 'Needs another test' | 'Unavailable'
 export interface Phase { state: 'armed' | 'asleep' | 'waiting' | 'running' | 'complete' | 'unpaired'; slot?: number }
 export interface Capabilities {
-  version: string; elevated: boolean; worker_ready: boolean; has_battery: boolean | null; retention_days: number
+  version: string; elevated: boolean; worker_ready: boolean; has_battery: boolean | null; modern_standby: boolean | null; retention_days: number
   file_types: [string, string][]; changes: [string, string][]; testing: boolean; wake_tests: boolean
   armed: { experiment_id: number; handler_name: string; phase: Phase } | null
 }
@@ -25,6 +25,7 @@ export interface Probe {
 export interface Morning {
   case_id: number; date: string; window: string; power: string; power_mode: string; length: string; headline: string; summary: string
   sleep: Finding; menu: Finding; comparison: { needed: number; median_pct_per_hour: number | null; mwh_per_hour: number | null; pct_per_hour: number | null }
+  excluded_nights: [string, string][]
   excluded_text: string[]; matches: { id: number; date: string; hours: number; pct_per_hour: number; os_differs: boolean }[]
   start_pct: number | null; end_pct: number | null; drop_mwh: number | null; biggest_drop: string | null; intervals: Interval[]; probes: Probe[]
   os_build: string | null; newer: number | null; older: number | null

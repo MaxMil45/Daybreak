@@ -75,6 +75,7 @@ pub struct Morning {
     pub sleep: Finding,
     pub menu: Finding,
     pub comparison: NightComparison,
+    pub excluded_nights: Vec<(String, String)>,
     pub excluded_text: Vec<String>,
     pub matches: Vec<MatchView>,
     pub start_pct: Option<f64>,
@@ -322,6 +323,10 @@ pub fn build(night: &Night, nights: &[Night], probes: &[Probe]) -> Morning {
         summary,
         sleep,
         menu,
+        excluded_nights: nights.iter().filter(|n| n.id != night.id).filter_map(|n| {
+            let reason = case_engine::nights::exclusion(night, n)?;
+            Some((date(n.resume_utc, n.offset_min), exclusion_text(reason).to_owned()))
+        }).collect(),
         excluded_text: comparison.excluded.iter().map(|(e, n)| format!("{n} {}", exclusion_text(*e))).collect(),
         matches: comparison.matches.iter().map(|m| MatchView { id: m.id, date: date(m.resume_utc, m.offset_min), hours: m.hours, pct_per_hour: m.pct_per_hour, os_differs: m.os_differs }).collect(),
         comparison,

@@ -17,8 +17,13 @@ function howToGetReport() {
 export async function start(): Promise<Node[]> {
   const desktop = state.caps.has_battery === false
   const card = (title: string, text: string, action: Node, more?: Node) => h('article', null, h('h2', null, title), h('p', null, text), h('div', { class: 'actions' }, action), more)
+  const standbyNote = state.caps.modern_standby === false
+    ? h('p', { class: 'muted' }, 'Daybreak checked this PC: Modern Standby (S0 Low Power Idle) is not available, so SleepStudy will not produce a useful battery report.')
+    : state.caps.modern_standby === true
+      ? h('p', { class: 'muted' }, 'Daybreak checked this PC: Modern Standby is supported.')
+      : null
   const sleep = card('Look at last night', 'Import a Windows sleep report to see battery drain and compare it with similar nights. Daybreak reads it on this PC and does not keep the file.',
-    button('Import sleep report', pickReport, desktop ? 'plain' : 'primary'), howToGetReport())
+    button('Import sleep report', pickReport, desktop ? 'plain' : 'primary'), standbyNote ? h('div', null, standbyNote, howToGetReport()) : howToGetReport())
   const menu = card('Time a right-click menu', 'Measure one classic menu handler in a separate process that Daybreak stops if it hangs.',
     button('Test a menu', () => app.go('menu', { workspace: 'real' }), desktop ? 'primary' : 'plain'))
   const sample = card('Explore the sample', 'See a finished investigation. All of its values are made up and it stays separate from your data.',
@@ -107,8 +112,11 @@ export async function sleep(): Promise<Node[]> {
         m.intervals.some((i) => i.gap_before_min > 0) ? h('p', null, 'The report leaves part of this night uncovered. Those gaps are hatched in the chart.') : null),
       finding('Compared with similar nights', m.sleep),
       h('article', null, h('h2', null, 'Nights used'),
+        h('p', null, 'Matches use the same PC, sleep mode and session rules, with usable battery readings in the previous 30 days and a duration within 25% of this night. Five matches are needed for a median.'),
         m.matches.length ? table('Similar nights', ['Night ending', 'Length', 'Drain', 'Windows'], m.matches.map((x) => [x.date, `${num(x.hours)} h`, `${num(x.pct_per_hour, 2)} pts/h`, x.os_differs ? 'Different build' : 'Same build']), true) : h('p', null, 'No similar nights are stored.'),
         m.excluded_text.length ? h('p', null, `Left out: ${m.excluded_text.join('; ')}.`) : null,
+        m.excluded_nights?.length ? h('details', null, h('summary', null, 'Why individual nights were left out'),
+          table('Excluded nights', ['Night ending', 'Reason'], m.excluded_nights, true)) : null,
         m.comparison.mwh_per_hour !== null ? h('p', null, `Energy: ${num(m.comparison.mwh_per_hour)} mWh per hour on this night. It is shown apart from the percentage because the two can disagree.`) : null),
       h('article', { class: 'wide' }, h('h2', null, 'Activity Windows reported'),
         h('p', null, 'The share is how long each item was active in that interval. It is not a share of the energy used.'),

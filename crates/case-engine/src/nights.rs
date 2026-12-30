@@ -197,7 +197,7 @@ pub fn unusable(n: &Night) -> Option<Exclusion> {
     (n.drop_pct()? < -0.5 || rate > MAX_PCT_PER_HOUR).then_some(Exclusion::Implausible)
 }
 
-fn exclusion(target: &Night, other: &Night) -> Option<Exclusion> {
+pub fn exclusion(target: &Night, other: &Night) -> Option<Exclusion> {
     if other.device != target.device {
         return Some(Exclusion::OtherDevice);
     }
