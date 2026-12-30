@@ -255,21 +255,25 @@ fn read_interval(node: Node, report_offset: Option<i32>, relative: bool) -> Opti
     let element = node.tag_name().name();
     let local = naive(attr(node, "LocalTimestamp")?)?;
     let utc = attr(node, "TimeStamp").or_else(|| attr(node, "Timestamp")).and_then(naive);
-    let (offset_min, source) = match utc.and_then(|u| offset_between(local, u)) {
-        Some(o) => (o, OffsetSource::Session),
-        None => match report_offset {
-            Some(o) => (o, OffsetSource::Report),
-            None => {
-                let here: DateTime<Local> = Local.from_local_datetime(&local).earliest()?;
-                (here.offset().local_minus_utc() / 60, OffsetSource::ThisPc)
-            }
-        },
+    // Keep a validated UTC reading exact. The two clocks can differ by a
+    // second or two, enough to make adjacent sessions appear to overlap.
+    let (start_utc, offset_min, source) = match utc.and_then(|u| offset_between(local, u).map(|o| (u, o))) {
+        Some((u, offset)) => (u.and_utc().timestamp_millis(), offset, OffsetSource::Session),
+        None => {
+            let (offset, source) = match report_offset {
+                Some(o) => (o, OffsetSource::Report),
+                None => {
+                    let here: DateTime<Local> = Local.from_local_datetime(&local).earliest()?;
+                    (here.offset().local_minus_utc() / 60, OffsetSource::ThisPc)
+                }
+            };
+            (local.and_utc().timestamp_millis() - i64::from(offset) * 60_000, offset, source)
+        }
     };
     let duration_ms = (number(node, "Duration")? / TICKS_PER_MS).round() as i64;
     if !(0..=LONGEST_MS).contains(&duration_ms) {
         return None;
     }
-    let start_utc = local.and_utc().timestamp_millis() - i64::from(offset_min) * 60_000;
 
     let battery_changed = number(node, "BatteryCountChanged").is_some_and(|v| v != 0.0);
     let on_ac = flag(node, "Ac");

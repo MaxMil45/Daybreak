@@ -62,6 +62,31 @@ fn per_row_utc_survives_a_dst_change() {
 }
 
 #[test]
+fn session_utc_prevents_local_clock_skew_from_discarding_the_next_row() {
+    // Both local readings are within the allowed tolerance. Reconstructing UTC
+    // from them would create a two-second overlap and discard the awake row.
+    let rows = row("OsStateInstance", "2026-03-09T23:00:01", 1,
+                   r#"Type="Sleep" TimeStamp="2026-03-09T22:00:00Z""#)
+        + &row("OsStateInstance", "2026-03-09T23:59:59", 1,
+               r#"Type="Active" Timestamp="2026-03-09T23:00:00Z""#);
+    let report = parse(study(&rows).as_bytes()).unwrap();
+    assert_eq!(report.offset_source, OffsetSource::Session);
+    assert_eq!(report.intervals.len(), 2);
+    assert_eq!(report.intervals[0].end_utc, report.intervals[1].start_utc);
+    assert_eq!(report.intervals[1].state, State::Awake);
+}
+
+#[test]
+fn implausible_session_utc_still_falls_back_to_report_offset() {
+    let rows = row("OsStateInstance", "2026-03-09T23:00:00", 1,
+                   r#"Type="Sleep" TimeStamp="2026-03-08T22:00:00Z""#);
+    let report = parse(study(&rows).as_bytes()).unwrap();
+    assert_eq!(report.offset_source, OffsetSource::Report);
+    let start = chrono::DateTime::from_timestamp_millis(report.intervals[0].start_utc).unwrap();
+    assert_eq!(start.to_rfc3339(), "2026-03-09T22:00:00+00:00");
+}
+
+#[test]
 fn duplicate_time_is_kept_once_and_keeps_activity() {
     let rows = row("OsStateInstance", "2026-03-09T23:00:00", 8, r#"Type="Sleep""#)
         + &format!(r#"<ScenarioInstance LocalTimestamp="2026-03-09T23:00:00" Duration="{}"><TopBlockers>
