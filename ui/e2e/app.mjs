@@ -75,6 +75,10 @@ try {
   await open()
   await check('a first launch opens Start with nothing stored', async () => {
     assert.equal(await page.locator('nav [aria-current=page]').innerText(), 'Start')
+    assert.equal(await page.title(), 'Start - Daybreak')
+    await page.locator('.skip').focus()
+    await page.keyboard.press('Enter')
+    await page.locator('main:focus').waitFor()
     await look('start')
     await tab('Morning report')
     await see('No nights are stored yet.')
@@ -88,6 +92,7 @@ try {
       await tab(name)
       await page.locator('header strong:text-is("Sample data")').waitFor()
       for (const word of ['Run test', 'Delete', 'Delete everything', 'Test after next wake']) assert.equal(await main().getByRole('button', { name: word, exact: true }).count(), 0, `${name} offers ${word}`)
+      assert.equal(await page.title(), `${name} - Sample data - Daybreak`)
       await look(`sample-${file}`)
     }
   })

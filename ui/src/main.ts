@@ -9,7 +9,7 @@ const VIEWS: [View, string, () => Promise<Node[]>][] = [
   ['menu', 'MenuBench', screens.menu], ['retest', 'Retest', screens.retest], ['history', 'History', screens.history],
 ]
 const nav = h('nav', { 'aria-label': 'Main' })
-const main = h('main', { id: 'main' })
+const main = h('main', { id: 'main', tabindex: -1 })
 const badge = h('div', { class: 'badge' })
 const toast = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true })
 let timer = 0
@@ -36,6 +36,8 @@ async function render(moveFocus: boolean) {
   }
   if (mine !== turn) return // a newer page was asked for meanwhile
   const sample = state.workspace === 'sample'
+  const label = VIEWS.find(([id]) => id === state.view)![1]
+  document.title = sample ? `${label} - Sample data - Daybreak` : `${label} - Daybreak`
   document.body.classList.toggle('sample', sample)
   badge.replaceChildren(...(sample ? [h('strong', null, 'Sample data'), button('Back to my data', () => app.go('start', { workspace: 'real', caseId: null }))] : [h('span', null, 'Your data, on this PC only')]))
   nav.replaceChildren(...VIEWS.map(([id, label]) => button(label, () => app.go(id), 'tab', { 'aria-current': state.view === id ? 'page' : null })))

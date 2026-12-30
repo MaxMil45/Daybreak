@@ -75,6 +75,12 @@ For the packaged copy: `node e2e/app.mjs ..\dist\Daybreak\daybreak.exe`. Close D
 | `ui` | The TypeScript interface and its end-to-end check |
 | `docs` | The original design, feasibility notes and prototype |
 
+## Release roadmap
+
+1. **Validate SleepLens on real hardware.** Compare two Modern Standby reports from different PCs with the Windows summaries. Check night boundaries, missing battery readings and duplicate imports. Keep only synthetic reproductions of discrepancies in Git.
+2. **Calibrate MenuBench.** Repeat the controlled fast and slow handlers on both machines. Record the spread across runs before deciding whether the 20 ms threshold below is useful.
+3. **Check the portable build.** Run the packaged test above on a clean Windows account. Verify that sample mode leaves personal history unchanged, deletion survives restart and the four files work outside the build tree.
+
 ## Limits
 
 - Menu times cover one classic handler in a new process. They are not the time File Explorer takes, and the Windows 11 menu is not covered.
