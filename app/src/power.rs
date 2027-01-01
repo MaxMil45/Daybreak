@@ -1,4 +1,6 @@
 //! Tells the session when Windows suspends and when a person wakes the PC.
+//!
+//! Two sources: the suspend messages, and the Windows log for Modern Standby PCs, where desktop programs may get no message.
 
 use session::Session;
 use std::ffi::c_void;
@@ -21,8 +23,14 @@ unsafe extern "system" fn changed(_context: *const c_void, event: u32, _setting:
     0
 }
 
-/// Returns false when Windows refuses the registration; wake tests are then unavailable.
+/// Returns false when neither source works; wake tests are then unavailable.
 pub fn watch(session: Arc<Session>) -> bool {
+    let logged = session.clone();
+    let log = session::pc::modern_standby() == Some(true) && session::standby::subscribe(false, move |exit| logged.on_standby_exit(exit));
+    messages(session) || log
+}
+
+fn messages(session: Arc<Session>) -> bool {
     let _ = SESSION.set(session);
     // Both live as long as the process.
     let parameters = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback: Some(changed), Context: std::ptr::null_mut() }));

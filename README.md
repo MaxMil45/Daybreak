@@ -11,23 +11,35 @@ It keeps the two apart. It never says one caused the other, and it gives no comb
 
 Download the zip from the [latest release](https://github.com/MaxMil45/Daybreak/releases/latest), extract all of it, and open `daybreak.exe`. Keep the files in that folder together. Do not run it as administrator: menu tests are turned off if you do.
 
+To check the download, compare this with the `.sha256` file beside the zip, for releases that have one:
+
+```powershell
+Get-FileHash .\Daybreak-*-windows-x64.zip
+```
+
 There is no installer. The build is unsigned, so Windows may warn you the first time you open it. It needs 64-bit Windows and the WebView2 runtime, which Windows 11 includes.
 
 To look around first, choose **Open sample**. Everything in the sample is made up and stays apart from your data.
 
 ### Get a sleep report
 
-Windows only writes this report for an administrator, so you run the command yourself. Daybreak never asks for administrator rights. Open Command Prompt with **Run as administrator** and run:
+Choose **Get report from Windows**. Windows only writes this report for an administrator, so it shows its own permission prompt first. The permission goes to the Windows tool `powercfg`. Daybreak itself never runs as administrator. It asks for the last 28 days, which is the most Windows keeps, and deletes the report once it has read it.
+
+To make the report yourself instead, open Command Prompt with **Run as administrator** and run:
 
 ```bat
-powercfg /sleepstudy /output "%USERPROFILE%\Desktop\sleepstudy.xml" /xml
+powercfg /sleepstudy /output "%USERPROFILE%\Desktop\sleepstudy.xml" /xml /duration 28
 ```
 
-Then choose **Import sleep report**. The report needs a PC with Modern Standby. `powercfg /a` lists "Standby (S0 Low Power Idle)" if yours has it.
+Then choose **Import sleep report**. The report needs a PC with Modern Standby. `powercfg /a` lists "Standby (S0 Low Power Idle)" if yours has it. Daybreak hides the button on a PC that does not.
+
+Beside each item that kept the PC active, **What to check** says where you could look. It is a suggestion, not a finding.
 
 If you sign in to the administrator prompt with a different account, the file goes to that account's desktop.
 
 ### Test a menu handler
+
+Choose what to right-click: one of four file types, a folder, the Windows drive, empty space in a folder or the desktop. Daybreak uses its own files and an empty folder of its own. For the drive and the desktop it opens the real ones, and never chooses a menu entry.
 
 The **test handlers made for Daybreak** are safe to run. Handlers under **Installed on this PC** belong to other programs. Daybreak lists them from the registry without loading them, and runs one only after you select it and tick the consent box. The separate process limits hangs and crashes. It is not a security barrier.
 
@@ -43,7 +55,7 @@ You need Rust 1.99 or later with the MSVC toolchain, the Visual Studio C++ build
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 ```
 
-This builds the interface, then the programs, and fills `dist\Daybreak` and zips it. By hand, build the interface first, because it is embedded in the program:
+This builds the interface, then the programs, and fills `dist\Daybreak`, zips it and writes the checksum of the zip. By hand, build the interface first, because it is embedded in the program:
 
 ```powershell
 cd ui; npm ci; npm run build; cd ..
@@ -58,7 +70,9 @@ cargo test --workspace     # rules, storage, import, worker and watchdog
 cd ui; npm run e2e         # drives target\debug\daybreak.exe in a temporary data folder
 ```
 
-For the packaged copy: `node e2e/app.mjs ..\dist\Daybreak\daybreak.exe`. Close Daybreak first, because only one copy runs at a time. All tests use the controlled handler only. They do not write to the registry.
+For the packaged copy: `node e2e/app.mjs ..\dist\Daybreak\daybreak.exe`. Close Daybreak first, because only one copy runs at a time. All tests use the controlled handler only. They do not write to the registry. No test asks for administrator rights, so the real **Get report from Windows** prompt has to be checked by hand.
+
+GitHub builds every pull request and runs the tests that do not start a menu handler. Its Windows machines run as administrator, where Daybreak refuses to run handlers, so run the full set on your own PC before merging. It also checks the libraries for known security faults.
 
 ## Layout
 

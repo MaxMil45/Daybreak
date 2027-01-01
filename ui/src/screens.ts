@@ -1,33 +1,38 @@
 import { api, type Entry, type Experiment, type Morning, type Pairs, type Probe } from './api'
 import { button, confirmDelete, details, h, modal, svg, table } from './dom'
-import { bars, day, exportCase, finding, handlerPicker, heading, hero, limits, MENU_LIMITS, menuBlocked, ms, num, pct, pickReport, probeTable, sampleOnly, sinceResume, tag } from './parts'
+import { bars, captureButton, day, exportCase, finding, handlerPicker, heading, hero, limits, MENU_LIMITS, menuBlocked, ms, num, pct, pickReport, probeTable, sampleOnly, sinceResume, tag, target } from './parts'
 import { app, attempt, state } from './state'
 
-const COMMAND = 'powercfg /sleepstudy /output "%USERPROFILE%\\Desktop\\sleepstudy.xml" /xml'
+const COMMAND = 'powercfg /sleepstudy /output "%USERPROFILE%\\Desktop\\sleepstudy.xml" /xml /duration 28'
 
 function howToGetReport() {
+  const blocked = state.caps.modern_standby === false
   return details('How do I get a sleep report?',
+    blocked ? null : h('p', null, '“Get report from Windows” asks Windows for the last 28 days. Windows makes the report only for an administrator, so it shows its own permission prompt first. That permission goes to the Windows tool powercfg, not to Daybreak.'),
+    h('p', null, blocked ? 'To make a report on another PC:' : 'To make the report yourself instead:'),
     h('ol', null,
-      h('li', null, 'Open Start, type cmd, right-click Command Prompt and choose “Run as administrator”. Windows needs this to write the report. Daybreak never asks for it.'),
-      h('li', null, 'Run this command:', h('pre', { class: 'command', tabindex: 0 }, COMMAND), button('Copy command', async () => { await navigator.clipboard.writeText(COMMAND); app.say('Command copied.') })),
+      h('li', null, 'Open Start, type cmd, right-click Command Prompt and choose “Run as administrator”.'),
+      h('li', null, 'Run this command:', h('pre', { class: 'command', tabindex: 0 }, COMMAND), button('Copy command', async () => {
+        try { await navigator.clipboard.writeText(COMMAND); app.say('Command copied.') } catch { app.say('The command could not be copied. Select it and press Ctrl+C.', true) }
+      })),
       h('li', null, 'Come back here and import sleepstudy.xml from your desktop. If your desktop is in OneDrive, look in your user folder’s Desktop instead. You can delete the file afterwards.')),
     h('p', null, 'Only PCs with Modern Standby produce this report. Type powercfg /a to see whether yours lists “Standby (S0 Low Power Idle)”.'))
 }
 
 export async function start(): Promise<Node[]> {
   const desktop = state.caps.has_battery === false
-  const card = (title: string, text: string, action: Node, more?: Node) => h('article', null, h('h2', null, title), h('p', null, text), h('div', { class: 'actions' }, action), more)
+  const card = (title: string, text: string, action: (Node | null)[], more?: Node) => h('article', null, h('h2', null, title), h('p', null, text), h('div', { class: 'actions' }, action), more)
   const standbyNote = state.caps.modern_standby === false
     ? h('p', { class: 'muted' }, 'Daybreak checked this PC: Modern Standby (S0 Low Power Idle) is not available, so SleepStudy will not produce a useful battery report.')
     : state.caps.modern_standby === true
       ? h('p', { class: 'muted' }, 'Daybreak checked this PC: Modern Standby is supported.')
       : null
-  const sleep = card('Look at last night', 'Import a Windows sleep report to see battery drain and compare it with similar nights. Daybreak reads it on this PC and does not keep the file.',
-    button('Import sleep report', pickReport, desktop ? 'plain' : 'primary'), standbyNote ? h('div', null, standbyNote, howToGetReport()) : howToGetReport())
+  const sleep = card('Look at last night', 'See battery drain from the Windows sleep report and compare it with similar nights. Daybreak reads the report on this PC and does not keep the file.',
+    [captureButton(desktop ? 'plain' : 'primary'), button('Import sleep report', pickReport, desktop || state.caps.modern_standby !== false ? 'plain' : 'primary')], standbyNote ? h('div', null, standbyNote, howToGetReport()) : howToGetReport())
   const menu = card('Time a right-click menu', 'Measure one classic menu handler in a separate process that Daybreak stops if it hangs.',
-    button('Test a menu', () => app.go('menu', { workspace: 'real' }), desktop ? 'primary' : 'plain'))
+    [button('Test a menu', () => app.go('menu', { workspace: 'real' }), desktop ? 'primary' : 'plain')])
   const sample = card('Explore the sample', 'See a finished investigation. All of its values are made up and it stays separate from your data.',
-    button('Open sample', () => app.go('morning', { workspace: 'sample', caseId: null })))
+    [button('Open sample', () => app.go('morning', { workspace: 'sample', caseId: null }))])
   return [
     hero('Start', 'What changed between closing the lid and getting back to work?', desktop ? 'This PC has no battery, so start with a menu test.' : 'Start with a sleep report or a menu test. Each one works without the other.'),
     h('section', { class: 'grid three' }, desktop ? [menu, sleep, sample] : [sleep, menu, sample]),
@@ -35,8 +40,8 @@ export async function start(): Promise<Node[]> {
 }
 
 function empty(title: string): Node[] {
-  return [heading(title, 'No nights are stored yet. Import a Windows sleep report, or open the sample to see what this looks like.'),
-    h('section', { class: 'body' }, h('div', { class: 'actions' }, button('Import sleep report', pickReport, 'primary'), button('Open sample', () => app.go(state.view, { workspace: 'sample', caseId: null }))), howToGetReport())]
+  return [heading(title, 'No nights are stored yet. Get a Windows sleep report, or open the sample to see what this looks like.'),
+    h('section', { class: 'body' }, h('div', { class: 'actions' }, captureButton('primary'), button('Import sleep report', pickReport, state.caps.modern_standby === false ? 'primary' : 'plain'), button('Open sample', () => app.go(state.view, { workspace: 'sample', caseId: null }))), howToGetReport())]
 }
 function nightNav(m: Morning) {
   const to = (id: number | null, label: string) => button(label, () => app.go(state.view, { caseId: id }), 'plain', { disabled: id === null })
@@ -106,9 +111,9 @@ export async function sleep(): Promise<Node[]> {
       h('article', { class: 'wide' },
         h('div', { class: 'row' }, h('h2', null, 'Battery by interval'), tag(m.start_pct === null ? 'Unavailable' : 'Reported by Windows')),
         m.biggest_drop ? h('p', null, m.biggest_drop) : null, batteryChart(m),
-        table('Intervals in this night', ['Time', 'State', 'Power', 'Battery', 'Change', 'Energy', 'Low power'],
+        table('Intervals in this night', ['Time', 'State', 'Power', 'Battery', 'Change', 'Energy', 'Low power (software)', 'Low power (hardware)'],
           m.intervals.map((i) => [`${i.from} – ${i.to}`, STATE_NAMES[i.state], i.on_ac === null ? 'Not stated' : i.on_ac ? 'Plugged in' : 'Battery', i.start_pct === null && i.end_pct === null ? 'Not reported' : `${pct(i.start_pct)} → ${pct(i.end_pct)}`,
-            signed(i.drop_pct, 'pts'), signed(i.drop_mwh, 'mWh'), pct(i.low_power_pct)]), true),
+            signed(i.drop_pct, 'pts'), signed(i.drop_mwh, 'mWh'), pct(i.sw_low_power_pct), pct(i.hw_low_power_pct)]), true),
         m.intervals.some((i) => i.gap_before_min > 0) ? h('p', null, 'The report leaves part of this night uncovered. Those gaps are hatched in the chart.') : null),
       finding('Compared with similar nights', m.sleep),
       h('article', null, h('h2', null, 'Nights used'),
@@ -119,8 +124,8 @@ export async function sleep(): Promise<Node[]> {
           table('Excluded nights', ['Night ending', 'Reason'], m.excluded_nights, true)) : null,
         m.comparison.mwh_per_hour !== null ? h('p', null, `Energy: ${num(m.comparison.mwh_per_hour)} mWh per hour on this night. It is shown apart from the percentage because the two can disagree.`) : null),
       h('article', { class: 'wide' }, h('h2', null, 'Activity Windows reported'),
-        h('p', null, 'The share is how long each item was active in that interval. It is not a share of the energy used.'),
-        active.length ? table('Reported activity', ['Name', 'Interval', 'Active for', 'Share of time', 'Type'], active.map(({ i, a }) => [a.name, `${i.from} – ${i.to}`, a.active_ms === null ? 'Not reported' : `${num(a.active_ms / 60000)} min`, a.active_percent === null ? 'Not reported' : `${num(a.active_percent)}%`, a.kind]), true)
+        h('p', null, 'The share is how long each item was active in that interval. It is not a share of the energy used. The last column says where you could look, not what went wrong.'),
+        active.length ? table('Reported activity', ['Name', 'Interval', 'Active for', 'Share of time', 'Type', 'What to check'], active.map(({ i, a }) => [a.name, `${i.from} – ${i.to}`, a.active_ms === null ? 'Not reported' : `${num(a.active_ms / 60000)} min`, a.active_percent === null ? 'Not reported' : `${num(a.active_percent)}%`, a.kind, a.check]), true)
           : h('p', null, 'The report lists no activity for this night.'))),
     h('section', { class: 'body' }, nightNav(m),
       details('Fields read from the report', table('Source fields', ['Interval', 'Element', 'Entry reason', 'Exit reason'], m.intervals.map((i) => [`${i.from} – ${i.to}`, i.source, i.entry_reason ?? 'Not reported', i.exit_reason ?? 'Not reported'])), h('p', null, `Windows build: ${m.os_build ?? 'not reported'}.`)),
@@ -136,11 +141,6 @@ function pairs(r: Pairs, first = 'First', second = 'Second') {
   return h('div', { class: 'pairs' }, h('div', { class: 'row' }, h('p', null, r.text), tag(r.evidence)),
     r.pairs.length ? table('Pairs', [first, 'Total', second, 'Total', `${first} minus ${second.toLowerCase()}`], r.pairs.map((p) => [`${day(p.first)} ${p.first.time}`, p.first.total_us === null ? p.first.outcome : ms(p.first.total_us), `${day(p.second)} ${p.second.time}`, p.second.total_us === null ? p.second.outcome : ms(p.second.total_us), p.difference]), true) : null,
     r.excluded.length ? details(`${r.excluded.length} left out`, h('ul', null, r.excluded.map((x) => h('li', null, x)))) : null)
-}
-
-let lastRun: Probe | null = null
-export function forget() {
-  lastRun = null
 }
 
 async function redrawAndFocus(id: string) {
@@ -166,7 +166,7 @@ export async function menu(): Promise<Node[]> {
   const probes = [...all.loose, ...all.entries.flatMap((e) => e.probes)].sort((a, b) => b.started_utc - a.started_utc || b.id - a.id)
   const ok = probes.filter((p) => p.status === 'completed')
   const other = probes.filter((p) => p.status !== 'completed')
-  const shown = (isSample ? ok.find((p) => p.id === [...ok].sort((a, b) => day(a) === day(ok[0]!) && day(b) === day(ok[0]!) ? a.started_utc - b.started_utc : b.started_utc - a.started_utc)[0]?.id) : lastRun) ?? null
+  const shown = (isSample ? ok.find((p) => p.id === [...ok].sort((a, b) => day(a) === day(ok[0]!) && day(b) === day(ok[0]!) ? a.started_utc - b.started_utc : b.started_utc - a.started_utc)[0]?.id)  : probes[0]) ?? null
 
   let test: Node
   if (isSample) test = sampleOnly('Menu tests run real handlers.')
@@ -178,7 +178,6 @@ export async function menu(): Promise<Node[]> {
       if (!choice) return
       const p = await runWith(holder, run, choice)
       if (!p) return
-      lastRun = p
       await redrawAndFocus('run')
       app.say(p.outcome)
     }, 'primary', { id: 'run' })
@@ -201,12 +200,12 @@ export async function menu(): Promise<Node[]> {
     return box
   }
   return [
-    heading('MenuBench', 'Time one classic right-click menu handler against a file Daybreak supplies.'),
+    heading('MenuBench', 'Time one classic right-click menu handler on a file, a folder, a drive or the desktop.'),
     h('section', { class: 'grid' },
       h('article', null, h('h2', null, 'Choose a test'), test),
       h('article', null, shown
         ? [h('div', { class: 'row' }, h('h2', null, isSample ? 'First test of the latest morning' : 'Latest result'), tag(shown.total_us === null ? 'Unavailable' : 'Measured')),
-            h('p', { class: 'big' }, shown.total_us === null ? 'No total' : ms(shown.total_us)), h('p', null, `${shown.handler_name}. ${shown.outcome}`), h('p', null, sinceResume(shown)), h('div', { class: 'plot' }, breakdown(shown))]
+            h('p', { class: 'big' }, shown.total_us === null ? 'No total' : ms(shown.total_us)), h('p', null, `${shown.handler_name} on ${target(shown.fixture)}, ${day(shown)} ${shown.time}. ${shown.outcome}`), h('p', null, sinceResume(shown)), h('div', { class: 'plot' }, breakdown(shown))]
         : [h('h2', null, 'Result'), h('p', null, 'Run a test to see how long the handler takes to create, initialize and build its menu entries. Daybreak counts the entries. It never clicks one.')])),
     h('section', { class: 'body' },
       h('h2', null, 'Completed tests'),
@@ -240,7 +239,7 @@ function experiment(e: Experiment, i: number, all: Experiment[]) {
     const b = button(`Run a “${role}” test (${count} so far)`, async () => {
       const list = await attempt(() => api.handlers(e.fixture!))
       const target = list?.find((x) => x.id === e.handler_id)
-      if (!target) return app.say('This handler is no longer registered for that file type.', true)
+      if (!target) return app.say('This handler is no longer registered there.', true)
       if (!target.controlled) {
         const answer = await modal(`Run ${target.name}?`, [h('p', null, 'This runs code from another program. It can use the network or change files. A separate process limits hangs and crashes, but it is not a security barrier.')], [{ label: 'Do not run', value: '' }, { label: 'Run once', value: 'yes', kind: 'primary' }])
         if (answer !== 'yes') return
@@ -253,7 +252,7 @@ function experiment(e: Experiment, i: number, all: Experiment[]) {
     h('div', { class: 'row' }, h('h3', null, title), h('span', { class: 'small' }, status)),
     e.note ? h('p', null, `Your note: ${e.note}`) : null,
     e.kind === 'night' ? [h('p', null, `${e.changed_text}. First night: ${e.baseline ?? 'no longer stored'}`), e.nights.length ? h('ul', null, e.nights.map((n) => h('li', null, h('b', null, n.date), ` · ${n.text}`))) : h('p', null, 'No later nights yet. Import another report after the next night on battery.')] : null,
-    e.kind === 'change' && !isSample && !menuBlocked() ? [h('p', null, `Run three “before” tests, make the change, then run three “after” tests. File type: ${e.fixture}.`), h('div', { class: 'actions' }, run('before', e.before.length), run('after', e.after.length)), holder] : null,
+    e.kind === 'change' && !isSample && !menuBlocked() ? [h('p', null, `Run three “before” tests, make the change, then run three “after” tests. Right-click on: ${target(e.fixture!)}.`), h('div', { class: 'actions' }, run('before', e.before.length), run('after', e.after.length)), holder] : null,
     e.result && e.state !== 'armed' ? (shownAbove ? h('p', null, `${e.created}. Compared with the other wake tests of this handler above.`) : e.kind === 'change' ? pairs(e.result, 'Before', 'After') : pairs(e.result, 'Early test', 'Later test')) : null,
     isSample || e.state === 'armed' ? null : h('div', { class: 'actions' }, button('Delete this retest', async () => {
       if (!(await confirmDelete('Delete this retest?', 'Its menu tests stay in your history.'))) return
@@ -311,7 +310,7 @@ export async function retest(): Promise<Node[]> {
     parts.push(h('section', { class: 'grid' }, wake, blocked ? null : change, night))
   }
   parts.push(h('section', { class: 'body' }, h('h2', null, state.workspace === 'sample' ? 'Sample retests' : 'Your retests'), list.length ? h('div', { class: 'stack' }, list.map(experiment)) : h('p', null, 'None yet.'),
-    limits('One or two pairs are an observation. Three matching pairs are needed before Daybreak says whether a difference repeats.', 'A pair counts only if the handler version, file, power, network state and Windows build match, apart from the one thing you said you changed.',
+    limits('One or two pairs are an observation. Three matching pairs are needed before Daybreak says whether a difference repeats.', 'A pair counts only if the handler version, right-clicked item, power, network state and Windows build match, apart from the one thing you said you changed.',
       'Differences under 20 ms are called unclear. That limit is an assumption, not a measured property of your PC.', 'A test that timed out stays in the comparison as “at least” that long.')))
   return parts
 }
@@ -373,13 +372,13 @@ export async function history(): Promise<Node[]> {
   return [
     heading('History', isSample ? 'Sample nights. They are made up and cannot be changed.' : 'Everything Daybreak has stored, on this PC only.'),
     h('section', { class: 'body' },
-      h('div', { class: 'fields' }, h('label', { for: 'filter' }, 'Show', filters)), holder, h('div', { class: 'actions' }, compare, isSample ? null : button('Import sleep report', pickReport)), outcome,
+      h('div', { class: 'fields' }, h('label', { for: 'filter' }, 'Show', filters)), holder, h('div', { class: 'actions' }, compare, isSample ? null : [captureButton(), button('Import sleep report', pickReport)]), outcome,
       loose.length ? [h('h2', null, 'Menu tests without a stored night'), probeTable('Menu tests without a stored night', loose, '', isSample ? undefined : (p) => button('Delete', async () => { if (await confirmDelete('Delete this test?', `This removes the ${p.time} test of ${p.handler_name}.`)) { await attempt(() => api.deleteProbe(p.id)); await app.refresh() } }, 'plain', { 'aria-label': `Delete the ${p.time} test` }))] : null,
       isSample ? null : [h('h2', null, 'Storage'), h('div', { class: 'fields' }, h('label', { for: 'keep' }, 'Keep history for', keep)),
         h('p', null, 'Daybreak stores nights, tests and your notes. It does not store the report file, your PC name or file locations. Daybreak sends none of it anywhere.'),
         h('div', { class: 'actions' }, button('Delete everything', async () => {
           if (!(await confirmDelete('Delete all Daybreak history?', 'This removes every night, test and note from this PC, and cancels a waiting test. Reports you exported are not touched.', 'Delete everything'))) return
-          if ((await attempt(async () => { await api.clearAll(); return true }))) { forget(); await app.go('history', { caseId: null }); app.say('Everything was deleted.') }
+          if ((await attempt(async () => { await api.clearAll(); return true }))) { await app.go('history', { caseId: null }); app.say('Everything was deleted.') }
         }, 'danger'))]),
   ]
 }

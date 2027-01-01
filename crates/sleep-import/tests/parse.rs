@@ -213,3 +213,43 @@ fn overlapping_winner_keeps_its_own_activities() {
     assert_eq!(r.intervals[0].activities.len(), 1);
     assert_eq!(r.intervals[0].activities[0].name, "Winner");
 }
+
+#[test]
+fn a_momentary_row_inside_a_night_does_not_shorten_it() {
+    let rows = r#"<OsStateInstance Type="Active" LocalTimestamp="2026-03-09T23:30:00" Duration="10000000"/>"#.to_owned()
+        + &row("ScenarioInstance", "2026-03-09T23:00:00", 8, r#"Type="Sleep" Ac="0" EntryRemainingCapacity="50000" EntryFullCapacity="60000" ExitRemainingCapacity="44000" ExitFullCapacity="60000""#);
+    let r = parse(study(&rows).as_bytes()).unwrap();
+    assert_eq!(r.intervals.len(), 1);
+    assert_eq!((r.intervals[0].duration_ms(), r.intervals[0].drop_mwh), (8 * 3_600_000, Some(6000.0)));
+
+    // The same momentary row at the very start only trims that second.
+    let r = parse(study(&rows.replace("23:30:00", "23:00:00")).as_bytes()).unwrap();
+    assert_eq!(r.intervals.len(), 2);
+    assert_eq!(r.intervals[1].duration_ms(), 8 * 3_600_000 - 1_000);
+    assert!(r.intervals.windows(2).all(|w| w[0].end_utc <= w[1].start_utc));
+}
+
+#[test]
+fn battery_values_count_only_when_windows_says_the_battery_count_is_unchanged() {
+    // Windows' own transform tests `$batteryCountChanged = 0`, so -1 hides the values too.
+    let get = |v: &str| parse(study(&row("OsStateInstance", "2026-03-09T23:00:00", 4,
+        &format!(r#"Type="Sleep" Ac="0" BatteryCountChanged="{v}" EntryRemainingCapacity="50400" EntryFullCapacity="60000""#))).as_bytes()).unwrap().intervals[0].start_pct;
+    assert_eq!((get("0"), get("1"), get("-1")), (Some(84.0), None, None));
+}
+
+#[test]
+fn the_most_active_items_survive_the_limit() {
+    let many: String = (0..60).map(|i| format!(r#"<TopBlocker Name="Item {i}" Type="Activator" SegmentActiveTimePercent="{i}"/>"#)).collect();
+    let rows = format!(r#"<OsStateInstance Type="Sleep" LocalTimestamp="2026-03-09T23:00:00" Duration="{HOUR}"><TopBlockers>{many}</TopBlockers></OsStateInstance>"#);
+    let a = parse(study(&rows).as_bytes()).unwrap().intervals.remove(0).activities;
+    assert_eq!((a.len(), a[0].name.as_str(), a[49].name.as_str()), (50, "Item 59", "Item 10"));
+}
+
+#[test]
+fn names_keep_an_ordinary_hash_and_still_lose_serial_numbers() {
+    assert_eq!(clean_name("C# Update Service"), "C# Update Service");
+    assert_eq!(clean_name("Printer #2"), "Printer #2");
+    for raw in [r"\?\USB#VID_1234&PID_9#SERIAL123#{a5dcbf10}", "USB#VID_1234&PID_9#SERIAL123", r"USB\VID_1234&PID_9\SERIAL123", "USB#VID_1234&PID_9#MY SERIAL"] {
+        assert_eq!(clean_name(raw), "USB device VID_1234&PID_9");
+    }
+}

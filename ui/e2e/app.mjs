@@ -79,6 +79,9 @@ try {
     await page.locator('.skip').focus()
     await page.keyboard.press('Enter')
     await page.locator('main:focus').waitFor()
+    // Only looked at: choosing it would open the Windows permission prompt.
+    const caps = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('capabilities'))
+    assert.equal(await main().getByRole('button', { name: 'Get report from Windows', exact: true }).count(), caps.modern_standby === false ? 0 : 1)
     await look('start')
     await tab('Morning report')
     await see('No nights are stored yet.')
@@ -130,6 +133,8 @@ try {
     await see('7 nights already stored.', page.locator('.toast'))
     await tab('SleepLens')
     await see('Battery by interval')
+    await see('What to check')
+    await see('Low power (hardware)')
     await click('← Previous night')
     await page.getByRole('button', { name: 'Next night →' }).and(page.locator(':enabled')).waitFor()
   })
@@ -142,6 +147,16 @@ try {
     const total = parseFloat((await main().locator('.big').innerText()).replace(',', ''))
     assert.ok(total > 50 && total < 2000, `total was ${total}`)
     console.log(`    slow test handler: ${total} ms`)
+  })
+  await check('folders, the drive and the desktop can be right-clicked', async () => {
+    for (const [id, name] of [['folder', 'Folder'], ['drive', 'Windows drive'], ['folder-background', 'Empty space in a folder'], ['desktop', 'Desktop']]) {
+      await page.locator('#file-type').selectOption(id)
+      await page.locator('#handler option[value="controlled:1"]').waitFor({ state: 'attached' })
+      await runTest('controlled:1')
+      await see(new RegExp(` on ${name}, `))
+    }
+    await look('menubench-places')
+    await page.locator('#file-type').selectOption('.txt')
   })
   await check('failure and crash are kept apart from timings', async () => {
     await runTest('controlled:4')

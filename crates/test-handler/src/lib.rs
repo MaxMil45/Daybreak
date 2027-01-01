@@ -52,8 +52,9 @@ impl Drop for Handler {
 }
 
 impl IShellExtInit_Impl for Handler_Impl {
-    fn Initialize(&self, _folder: *const ITEMIDLIST, data: Ref<IDataObject>, _progid: HKEY) -> windows_core::Result<()> {
-        if data.is_none() {
+    fn Initialize(&self, folder: *const ITEMIDLIST, data: Ref<IDataObject>, _progid: HKEY) -> windows_core::Result<()> {
+        // A selection has a data object and empty space has a folder. Explorer never gives neither.
+        if data.is_none() && folder.is_null() {
             return Err(E_POINTER.into());
         }
         self.initialized.store(1, Ordering::Relaxed);

@@ -150,3 +150,100 @@ fn import_delete_and_export_work_on_real_records() {
     assert!(s.morning(Workspace::Real, None).unwrap().is_none());
     assert!(s.history(Workspace::Real).unwrap().loose.is_empty());
 }
+
+#[test]
+fn a_damaged_file_is_kept_and_daybreak_can_start_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, journal) = (dir.path().join("daybreak.db"), dir.path().join("daybreak.db-journal"));
+    std::fs::write(&db, [7u8; 8192]).unwrap();
+    assert!(matches!(Session::open(dir.path(), worker()), Err(OpenError::Damaged)));
+    std::fs::write(&journal, b"old").unwrap();
+    let kept = set_aside(dir.path()).unwrap();
+    assert_eq!(std::fs::read(dir.path().join(&kept)).unwrap(), [7u8; 8192]);
+    assert_eq!(std::fs::read(dir.path().join(format!("{kept}-journal"))).unwrap(), b"old");
+    assert!(!db.exists() && !journal.exists());
+    assert!(open(&dir).history(Workspace::Real).unwrap().entries.is_empty());
+}
+
+const HOUR: i64 = 3_600_000;
+fn standby(entered: i64, exit: i64) -> standby::StandbyExit {
+    standby::StandbyExit { entered_ms: WALL + entered, exit_ms: WALL + exit, slept: true }
+}
+fn armed(dir: &tempfile::TempDir) -> Session {
+    let s = open(dir);
+    s.arm("controlled:1", ".txt", None).unwrap();
+    s
+}
+fn phase(s: &Session) -> String {
+    s.capabilities().unwrap().armed.map_or("none".into(), |a| format!("{:?}", a.phase))
+}
+
+#[test]
+fn the_windows_log_alone_is_enough_for_a_wake_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = armed(&dir);
+    // The entry arrives 2 s after the wake. The clock starts at the wake itself.
+    s.on_standby_exit_at(standby(-8 * HOUR, 0), WALL + 2_000, 2_000);
+    assert!(!s.tick_at(at(59_000)));
+    assert!(s.tick_at(at(60_500)));
+    assert!(s.tick_at(at(660_500)));
+    let e = &s.experiments(Workspace::Real).unwrap()[0];
+    assert_eq!((e.experiment.state.as_str(), e.before[0].probe.resume_utc), ("complete", Some(WALL)));
+}
+
+#[test]
+fn one_wake_told_twice_counts_once() {
+    for log_first in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let s = armed(&dir);
+        if log_first {
+            s.on_standby_exit_at(standby(-8 * HOUR, 0), WALL + 50, 50);
+            s.on_suspend_at(WALL + 100);
+            s.on_resume_at(WALL + 200, 200);
+        } else {
+            s.on_suspend_at(WALL - 8 * HOUR);
+            s.on_resume_at(WALL + 200, 200);
+            s.on_standby_exit_at(standby(-8 * HOUR, 0), WALL + 900, 900);
+        }
+        assert!(phase(&s).starts_with("Waiting { slot: 0"), "log first: {log_first}, {}", phase(&s));
+    }
+}
+
+#[test]
+fn a_later_sleep_in_the_log_ends_the_pair_but_a_brief_wake_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = armed(&dir);
+    s.on_standby_exit_at(standby(-8 * HOUR, 0), WALL, 0);
+    s.on_standby_exit_at(standby(100_000, 400_000), WALL + 400_000, 400_000);
+    assert_eq!(s.experiments(Workspace::Real).unwrap()[0].experiment.reason.as_deref(), Some("slept_again"));
+
+    s.arm("controlled:1", ".txt", None).unwrap();
+    s.on_standby_exit_at(standby(HOUR, 2 * HOUR), WALL + 2 * HOUR, 2 * HOUR);
+    s.on_standby_exit_at(standby(2 * HOUR + 300, 3 * HOUR), WALL + 3 * HOUR, 3 * HOUR);
+    assert!(phase(&s).contains(&format!("resume_wall: {}", WALL + 3 * HOUR)), "{}", phase(&s));
+}
+
+#[test]
+fn log_entries_that_are_not_a_new_sleep_change_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = armed(&dir);
+    s.on_standby_exit_at(standby::StandbyExit { slept: false, ..standby(-HOUR, 0) }, WALL, 0);
+    assert_eq!(phase(&s), "Armed");
+    s.on_standby_exit_at(standby::StandbyExit { entered_ms: 0, exit_ms: 1_000, slept: true }, WALL, 0);
+    assert_eq!(phase(&s), "Armed");
+}
+
+#[test]
+fn folders_drives_and_the_desktop_can_be_tested() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(&dir);
+    let offered = s.capabilities().unwrap().file_types;
+    for (place, _) in casebook::PLACES {
+        assert!(offered.iter().any(|t| t.0 == place) && menu_worker::discovery::place_class(place).is_some(), "{place}");
+        let p = s.run_probe(ProbeRequest { extension: place.into(), ..request("controlled:1") }).unwrap();
+        assert_eq!((p.probe.status.as_str(), p.probe.fixture.as_str(), p.probe.items), ("completed", place, Some(2)));
+    }
+    assert_eq!(s.history(Workspace::Real).unwrap().loose.len(), 4);
+    s.clear_all().unwrap();
+    assert!(!dir.path().join("test-files").exists());
+}

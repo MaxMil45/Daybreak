@@ -1,6 +1,6 @@
 //! Drives the real worker process against the bundled test handler. No registered shell handler is loaded.
 
-use menu_worker::discovery::controlled_clsid;
+use menu_worker::discovery::{controlled_clsid, menu_flags};
 use menu_worker::protocol::Phase;
 use menu_worker::watchdog::{run, Outcome, Probe, Status};
 use std::path::{Path, PathBuf};
@@ -197,4 +197,25 @@ fn a_missing_worker_is_reported() {
         &AtomicBool::new(false),
     );
     assert_eq!(out.status, Status::WorkerError);
+}
+
+#[test]
+fn places_other_than_files_can_be_right_clicked() {
+    let _guard = serial();
+    let folder = std::env::temp_dir();
+    let drive = PathBuf::from(format!("{}\\", std::env::var("SystemDrive").unwrap()));
+    for (place, path) in [("folder", folder.as_path()), ("drive", &drive), ("folder-background", &folder), ("desktop", Path::new(""))] {
+        let out = run(
+            &Probe { worker: Path::new(WORKER), clsid: &controlled_clsid(1), controlled: true, file: path, extension: place, flags: menu_flags(place), deadline: Duration::from_secs(5) },
+            &AtomicBool::new(false),
+        );
+        assert_eq!((&out.status, out.items), (&Status::Completed, Some(2)), "{place}: {out:?}");
+    }
+    // A folder that is gone is a fault in the test, never blamed on the handler.
+    let gone = folder.join("daybreak-missing-folder");
+    let out = run(
+        &Probe { worker: Path::new(WORKER), clsid: &controlled_clsid(1), controlled: true, file: &gone, extension: "folder-background", flags: 0, deadline: Duration::from_secs(5) },
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.status, Status::WorkerError, "{out:?}");
 }

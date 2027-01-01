@@ -2,6 +2,7 @@
 //! reported and never names a cause.
 
 pub mod export;
+pub mod hints;
 pub mod history;
 pub mod morning;
 pub mod retest;
@@ -32,6 +33,12 @@ impl Evidence {
             Self::Unavailable => "Unavailable",
         }
     }
+}
+
+/// Places a menu can be opened on, other than a file. The first text is stored with a test.
+pub const PLACES: [(&str, &str); 4] = [("folder", "Folder"), ("drive", "Windows drive"), ("folder-background", "Empty space in a folder"), ("desktop", "Desktop")];
+pub fn place(fixture: &str) -> Option<&'static str> {
+    PLACES.iter().find(|p| p.0 == fixture).map(|p| p.1)
 }
 
 pub fn total_us(p: &Probe) -> Option<f64> {
@@ -112,7 +119,7 @@ pub fn outcome_text(p: &Probe) -> String {
     let at = phase_text(p.phase.as_deref());
     match p.status.as_str() {
         "completed" => match p.items {
-            Some(0) => "Completed. The handler added no entries for this file.".into(),
+            Some(0) => "Completed. The handler added no entries here.".into(),
             Some(1) => "Completed with 1 menu entry.".into(),
             Some(n) => format!("Completed with {n} menu entries."),
             None => "Completed.".into(),
