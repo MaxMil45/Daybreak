@@ -1,10 +1,11 @@
 //! Local storage for nights, menu tests and experiments.
 
-use case_engine::nights::{build_nights, Night, PowerSource};
+use case_engine::nights::{build_nights, main_sleep, Night, PowerSource};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sleep_import::{Activity, Interval, Report, State};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub const SCHEMA_VERSION: i64 = 1;
@@ -206,6 +207,7 @@ impl Store {
         let device = device_id(&salt, report.device_identity.as_deref(), &unknown);
         let nights = build_nights(&report.intervals, &device, report.os_build.as_deref());
         let mut out = Added { nights_found: nights.len(), ..Added::default() };
+        let mut report_ids = BTreeSet::new();
         let tx = self.db.transaction()?;
         for night in &nights {
             if night.resume_utc < limit {
@@ -219,7 +221,7 @@ impl Store {
                 .collect::<rusqlite::Result<_>>()?;
             if let Some((id, _)) = overlapping.iter().find(|(_, length)| *length >= night.duration_ms()) {
                 out.already_known += 1;
-                out.latest_case = Some(*id);
+                report_ids.insert(*id);
                 continue;
             }
             // Reuse the id so experiments pinned to this night stay pinned.
@@ -228,10 +230,21 @@ impl Store {
                 // These are parts of the same night, so a retest pinned to one of them moves to the night that stays.
                 tx.execute("UPDATE experiment SET baseline_case=?1 WHERE baseline_case=?2", params![keep, id])?;
                 tx.execute("DELETE FROM night WHERE id=?", [id])?;
+                report_ids.remove(id);
             }
-            out.latest_case = Some(insert_night(&tx, night, keep)?);
+            report_ids.insert(insert_night(&tx, night, keep)?);
             out.added += 1;
         }
+        // Re-read surviving rows so main_sleep sees final stored durations and never returns a deleted id.
+        let mut stored = Vec::with_capacity(report_ids.len());
+        let mut fetch = tx.prepare_cached("SELECT * FROM night WHERE id=?")?;
+        for id in report_ids {
+            if let Some(night) = fetch.query_row([id], read_night).optional()? {
+                stored.push(night);
+            }
+        }
+        drop(fetch);
+        out.latest_case = main_sleep(&stored).map(|n| n.id);
         tx.commit()?;
         Ok(out)
     }

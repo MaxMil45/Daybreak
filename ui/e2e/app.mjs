@@ -55,11 +55,14 @@ let step = ''
 const check = async (name, work) => { step = name; await work(); console.log(`ok  ${name}`) }
 
 // The sample report moved to recent days, so the storage limit does not drop it.
-function report() {
+function report(extra = '') {
   const now = new Date()
   const shift = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2026, 2, 10)) / 86400000) - 1
-  return readFileSync(join(root, 'fixtures/sample-sleepstudy.xml'), 'utf8').replace(/2026-03-\d\d/g, (d) => new Date(Date.parse(d) + shift * 86400000).toISOString().slice(0, 10))
+  return readFileSync(join(root, 'fixtures/sample-sleepstudy.xml'), 'utf8')
+    .replace('</ScenarioInstances>', `${extra}</ScenarioInstances>`)
+    .replace(/2026-03-\d\d/g, (d) => new Date(Date.parse(d) + shift * 86400000).toISOString().slice(0, 10))
 }
+const NAP = '<OsStateInstance Type="Sleep" TimeStamp="2026-03-10T13:00:00Z" LocalTimestamp="2026-03-10T13:00:00" Duration="12000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="42000" EntryFullCapacity="60000" ExitRemainingCapacity="41700" ExitFullCapacity="60000"/>'
 async function importFile(name, text) {
   const chooser = page.waitForEvent('filechooser')
   await click('Import sleep report', main())
@@ -96,6 +99,15 @@ try {
       await page.locator('header strong:text-is("Sample data")').waitFor()
       for (const word of ['Run test', 'Delete', 'Delete everything', 'Test after next wake']) assert.equal(await main().getByRole('button', { name: word, exact: true }).count(), 0, `${name} offers ${word}`)
       assert.equal(await page.title(), `${name} - Sample data - Daybreak`)
+      if (name === 'SleepLens') {
+        await see('On similar nights')
+        await see('Listed on 5 of 5, whole-night median 2.5%')
+      }
+      if (name === 'History') {
+        await main().locator('figure.trend').waitFor()
+        assert.equal(await main().locator('figure.trend .trend-svg circle.dot').count(), 5)
+        assert.equal(await main().locator('figure.trend .trend-svg polygon.dot.high').count(), 1)
+      }
       await look(`sample-${file}`)
     }
   })
@@ -109,8 +121,10 @@ try {
     const box = page.locator('dialog')
     await box.locator('pre').getByText('Sample').first().waitFor()
     assert.ok(!(await box.locator('pre').innerText()).includes('Fictional network adapter'))
+    assert.ok(!(await box.locator('pre').innerText()).includes('Listed on 5 of 5'))
     await box.getByRole('checkbox').check()
     await box.locator('pre').getByText('Fictional network adapter').waitFor()
+    await box.locator('pre').getByText('Listed on 5 of 5, whole-night median 2.5%').waitFor()
     if (shots) await page.screenshot({ path: join(shots, 'export.png') })
     await click('Close', box)
     await box.waitFor({ state: 'detached' })
@@ -233,6 +247,36 @@ try {
     assert.ok(over <= 0, `forced-colors overflows sideways by ${over}px`)
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'none' }] })
     await cdp.detach()
+  })
+  await check('a short nap after a main sleep does not replace the morning report', async () => {
+    await tab('Start')
+    await importFile('sleepstudy-nap.xml', report(NAP))
+    await see('23:00 – 07:00')
+    await see('A shorter sleep of 20 min came after this one.')
+    await look('morning-nap-skipped')
+    await click('Next night →')
+    await see('13:00 – 13:20')
+    assert.equal(await main().getByText('A shorter sleep of 20 min came after this one.').count(), 0)
+    await click('← Previous night')
+    await see('A shorter sleep of 20 min came after this one.')
+    await click('← Previous night')
+    await main().getByText('A shorter sleep of 20 min came after this one.').waitFor({ state: 'detached' })
+    await see('−4.5 pts')
+    await tab('History')
+    await main().locator('figure.trend').waitFor()
+    await see('Short sleep', main().locator('.entry').first())
+    assert.equal(await main().locator('.entry').count(), 8)
+    await page.locator('#filter').selectOption('long')
+    assert.equal(await main().locator('.entry').count(), 7)
+    await page.locator('#filter').selectOption('')
+    assert.equal(await main().locator('.entry').count(), 8)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'history forced-colors overflows')
+    if (shots) await page.screenshot({ path: join(shots, 'history-forced-colors.png'), fullPage: true })
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'none' }] })
+    await cdp.detach()
+    await look('history-with-nap')
   })
   await check('everything can be deleted', async () => {
     await tab('History')

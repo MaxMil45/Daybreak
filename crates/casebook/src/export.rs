@@ -103,7 +103,8 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
         line(String::new());
         for i in &m.intervals {
             for a in &i.activities {
-                line(format!("- {} to {}: {}, {}", i.from, i.to, cell(&a.activity.name), a.activity.active_percent.map_or("share not reported".into(), |p| format!("active {}% of the time", num(p)))));
+                let share = a.activity.active_percent.map_or("share not reported".into(), |p| format!("active {}% of this interval", num(p)));
+                line(format!("- {} to {}: {}, {} ({})", i.from, i.to, cell(&a.activity.name), share, a.similar_text));
             }
         }
     } else if activity > 0 {
@@ -134,6 +135,6 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
     line("- The two sections are separate. Neither shows that one thing caused the other.".into());
     line("- Menu tests time one classic handler in a separate process. They do not measure how long File Explorer takes to open a menu, or the Windows 11 menu.".into());
     line("- A new process can still benefit from files Windows has cached.".into());
-    line("- Activity shares are time, not energy.".into());
+    line("- Activity shares are time, not energy. Windows lists only its top items, so not being listed does not mean an item was inactive.".into());
     redact(&s, o.private_words)
 }
