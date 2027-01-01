@@ -10,7 +10,7 @@ export interface Capabilities {
 }
 export interface Bar { label: string; text: string; value: number; comparison: boolean }
 export interface Finding { evidence: Evidence; value: string; text: string; bars: Bar[]; next_step: string }
-export interface Activity { name: string; kind: string; active_percent: number | null; active_ms: number | null; check: string }
+export interface Activity { name: string; kind: string; active_percent: number | null; active_ms: number | null; similar_text: string; check: string }
 export interface Interval {
   from: string; to: string; hours: number; length: string; state: string; on_ac: boolean | null; start_pct: number | null; end_pct: number | null
   drop_pct: number | null; drop_mwh: number | null; sw_low_power_pct: number | null; hw_low_power_pct: number | null; source: string; entry_reason: string | null; exit_reason: string | null
@@ -28,9 +28,10 @@ export interface Morning {
   excluded_nights: [string, string][]
   excluded_text: string[]; matches: { id: number; date: string; hours: number; pct_per_hour: number; os_differs: boolean }[]
   start_pct: number | null; end_pct: number | null; drop_mwh: number | null; biggest_drop: string | null; intervals: Interval[]; probes: Probe[]
-  os_build: string | null; newer: number | null; older: number | null
+  os_build: string | null; newer_short_sleep: string | null; newer: number | null; older: number | null
 }
 export interface Entry { case_id: number; date: string; window: string; length: string; power: string; rate: number | null; drop: string | null; tags: string[]; probes: Probe[] }
+export interface TrendPoint { case_id: number; resume_utc: number; date: string; rate: number; high_drain: boolean }
 export interface Handler {
   id: string; name: string; controlled: boolean; note: string | null; company: string | null; product: string | null; version: string | null
   file_name: string | null; arch: string; registered_for: string[]; unsupported: string | null
@@ -48,7 +49,7 @@ export const api = {
   importReport: (bytes: Uint8Array) => invoke<Imported>('import_report', bytes),
   captureReport: () => invoke<Imported | null>('capture_report'),
   morning: (workspace: Workspace, caseId: number | null) => invoke<Morning | null>('morning', { workspace, caseId }),
-  history: (workspace: Workspace) => invoke<{ entries: Entry[]; loose: Probe[] }>('history', { workspace }),
+  history: (workspace: Workspace) => invoke<{ entries: Entry[]; loose: Probe[]; trend: TrendPoint[]; trend_other_pcs: boolean }>('history', { workspace }),
   experiments: (workspace: Workspace) => invoke<Experiment[]>('experiments', { workspace }),
   compareCases: (workspace: Workspace, a: number, b: number) => invoke<{ a: Morning; b: Morning; differences: string[]; text: string }>('compare_cases', { workspace, a, b }),
   compareProbes: (workspace: Workspace, a: number, b: number) => invoke<Pairs>('compare_probes', { workspace, a, b }),

@@ -1,4 +1,4 @@
-import { api, type Entry, type Experiment, type Morning, type Pairs, type Probe } from './api'
+import { api, type Entry, type Experiment, type Morning, type Pairs, type Probe, type TrendPoint } from './api'
 import { button, confirmDelete, details, h, modal, svg, table } from './dom'
 import { bars, captureButton, day, exportCase, finding, handlerPicker, heading, hero, limits, MENU_LIMITS, menuBlocked, ms, num, pct, pickReport, probeTable, sampleOnly, sinceResume, tag, target } from './parts'
 import { app, attempt, state } from './state'
@@ -52,7 +52,7 @@ export async function morning(): Promise<Node[]> {
   const m = await api.morning(state.workspace, state.caseId)
   if (!m) return empty('Morning report')
   return [
-    hero(`${m.date} · ${m.window} · ${m.power}`, m.headline, m.summary),
+    hero(`${m.date} · ${m.window} · ${m.power}`, m.headline, m.summary, ...(m.newer_short_sleep ? [h('p', { class: 'small' }, m.newer_short_sleep)] : [])),
     h('section', { class: 'grid' },
       finding('Battery during sleep', m.sleep, button('Open SleepLens', () => app.go('sleep', { caseId: m.case_id }))),
       finding('Menu test after waking', m.menu, button(m.probes.length ? 'Open menu timings' : 'Test a menu', () => app.go('menu')))),
@@ -124,13 +124,13 @@ export async function sleep(): Promise<Node[]> {
           table('Excluded nights', ['Night ending', 'Reason'], m.excluded_nights, true)) : null,
         m.comparison.mwh_per_hour !== null ? h('p', null, `Energy: ${num(m.comparison.mwh_per_hour)} mWh per hour on this night. It is shown apart from the percentage because the two can disagree.`) : null),
       h('article', { class: 'wide' }, h('h2', null, 'Activity Windows reported'),
-        h('p', null, 'The share is how long each item was active in that interval. It is not a share of the energy used. The last column says where you could look, not what went wrong.'),
-        active.length ? table('Reported activity', ['Name', 'Interval', 'Active for', 'Share of time', 'Type', 'What to check'], active.map(({ i, a }) => [a.name, `${i.from} – ${i.to}`, a.active_ms === null ? 'Not reported' : `${num(a.active_ms / 60000)} min`, a.active_percent === null ? 'Not reported' : `${num(a.active_percent)}%`, a.kind, a.check]), true)
+        h('p', null, 'Each row covers one interval; “On similar nights” shows how many matching nights listed the item and, for the nights that did, its median share of the whole night. Shares are time active, not energy used. Windows lists only its top items, so not being listed does not mean an item was inactive. The last column says where you could look, not what went wrong.'),
+        active.length ? table('Reported activity', ['Name', 'Interval', 'Active for', 'Share of interval', 'On similar nights', 'Type', 'What to check'], active.map(({ i, a }) => [a.name, `${i.from} – ${i.to}`, a.active_ms === null ? 'Not reported' : `${num(a.active_ms / 60000)} min`, a.active_percent === null ? 'Not reported' : `${num(a.active_percent)}%`, a.similar_text, a.kind, a.check]), true)
           : h('p', null, 'The report lists no activity for this night.'))),
     h('section', { class: 'body' }, nightNav(m),
       details('Fields read from the report', table('Source fields', ['Interval', 'Element', 'Entry reason', 'Exit reason'], m.intervals.map((i) => [`${i.from} – ${i.to}`, i.source, i.entry_reason ?? 'Not reported', i.exit_reason ?? 'Not reported'])), h('p', null, `Windows build: ${m.os_build ?? 'not reported'}.`)),
       limits('A night is screen-off, sleep and hibernate time, joined across gaps of up to 2 minutes and awake periods of up to 5 minutes.',
-        'Similar means the same PC, on battery throughout, the same sleep mode and a length within 25%, from the previous 30 days. A median needs five of them.', 'Reported activity does not show what used the battery.')),
+        'Similar means the same PC, on battery throughout, the same sleep mode and a length within 25%, from the previous 30 days. A median needs five of them.', 'Reported activity does not show what used the battery. Windows lists only its top items, so not being listed does not mean an item was inactive.')),
   ]
 }
 
@@ -315,11 +315,59 @@ export async function retest(): Promise<Node[]> {
   return parts
 }
 
-const TAGS: Record<string, string> = { high_drain: 'Drain above similar nights', menu_problem: 'Menu test stopped or failed', no_figure: 'No drain figure' }
+const TAGS: Record<string, string> = { high_drain: 'Drain above similar nights', menu_problem: 'Menu test stopped or failed', no_figure: 'No drain figure', short_sleep: 'Short sleep' }
 let filter = ''
+
+function drainChart(points: TrendPoint[], otherPcs: boolean) {
+  if (points.length < 2) return null
+  const H = 150
+  const maxRate = Math.max(...points.map((p) => p.rate), 0)
+  const top = maxRate <= 0 ? 1 : maxRate <= 5 ? Math.ceil(maxRate * 1.1 * 2) / 2 : maxRate <= 20 ? Math.ceil(maxRate * 1.1) : Math.ceil((maxRate * 1.1) / 5) * 5
+  const t0 = points[0]!.resume_utc
+  const span = points.at(-1)!.resume_utc - t0
+  const dense = points.length > 40
+  const r = dense ? 3 : 4
+  const d = dense ? 5 : 6
+  const xPct = (p: TrendPoint, i: number) => (span > 0 ? (p.resume_utc - t0) / span : i / (points.length - 1)) * 100
+  const yPx = (rate: number) => H - (H * Math.max(0, Math.min(rate, top))) / top
+  // Nested <svg> at percentage x keeps circular/diamond markers unstretched at any viewport width.
+  const dot = (p: TrendPoint, i: number) => {
+    const title = svg('title', {})
+    title.textContent = `${p.date}: ${num(p.rate, 2)} pts/h${p.high_drain ? ' (above similar nights)' : ''}`
+    const shape = p.high_drain
+      ? svg('polygon', { class: 'dot high', points: `0,${-d} ${d},0 0,${d} ${-d},0` }, title)
+      : svg('circle', { class: 'dot', cx: 0, cy: 0, r }, title)
+    return svg('svg', { x: `${xPct(p, i).toFixed(3)}%`, y: yPx(p.rate).toFixed(2), overflow: 'visible' }, shape)
+  }
+  const indexed = points.map((p, i) => [p, i] as const)
+  const dots = [...indexed.filter(([p]) => !p.high_drain), ...indexed.filter(([p]) => p.high_drain)].map(([p, i]) => dot(p, i))
+  const grid = [0, H / 2, H].map((y) => svg('line', { class: 'guide', x1: '0%', x2: '100%', y1: y, y2: y }))
+  const key = (shape: SVGElement, text: string) =>
+    h('span', { class: 'legend-item' }, svg('svg', { class: 'legend-icon', width: 14, height: 14, viewBox: '-7 -7 14 14', 'aria-hidden': 'true' }, shape) as unknown as Node, text)
+  const hasHigh = points.some((p) => p.high_drain)
+  const hasRise = points.some((p) => p.rate < 0)
+  const note = [
+    'Positioned by date.',
+    otherPcs ? 'Showing the latest PC only; sleeps from other PCs are in the list below.' : '',
+    hasRise ? 'A small reported battery rise is plotted at 0.' : '',
+  ].filter(Boolean).join(' ')
+  return h('article', { class: 'trend-card' },
+    h('h2', null, 'Drain over time'),
+    h('figure', { class: 'chart trend', 'aria-label': 'Battery drain over time in percentage points per hour for sleeps of 3 hours or longer. The list below has the same values.' },
+      h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', null, `${num(top)} pts/h`), h('span', null, `${num(top / 2)} pts/h`), h('span', null, '0 pts/h')),
+      h('div', { class: 'area', 'aria-hidden': 'true' },
+        h('div', { class: 'trend-plot' }, svg('svg', { class: 'trend-svg' }, ...grid, ...dots) as unknown as Node),
+        h('div', { class: 'row small trend-dates' }, h('span', null, points[0]!.date), h('span', null, points.at(-1)!.date))),
+      h('figcaption', null,
+        h('span', { class: 'legend' },
+          key(svg('circle', { class: 'dot', cx: 0, cy: 0, r: 4 }), 'Sleep of 3 hours or longer'),
+          hasHigh ? key(svg('polygon', { class: 'dot high', points: '0,-6 6,0 0,6 -6,0' }), 'Drain above similar nights') : null),
+        h('span', null, note))))
+}
+
 export async function history(): Promise<Node[]> {
   const isSample = state.workspace === 'sample'
-  const { entries, loose } = await api.history(state.workspace)
+  const { entries, loose, trend, trend_other_pcs } = await api.history(state.workspace)
   const chosen = new Set<number>()
   const outcome = h('div', { 'aria-live': 'polite' })
   const compare = button('Compare two nights', async () => {
@@ -351,10 +399,10 @@ export async function history(): Promise<Node[]> {
   const show = () => {
     chosen.clear()
     compare.disabled = true
-    const some = entries.filter((e) => !filter || e.tags.includes(filter))
+    const some = entries.filter((e) => !filter || (filter === 'long' ? !e.tags.includes('short_sleep') : e.tags.includes(filter)))
     holder.replaceChildren(...(some.length ? some.map(entry) : [h('p', null, entries.length ? 'No nights match this filter.' : 'No nights are stored yet.')]))
   }
-  const filters = h('select', { id: 'filter' }, h('option', { value: '' }, 'All nights'), Object.entries(TAGS).map(([v, l]) => h('option', { value: v }, l)))
+  const filters = h('select', { id: 'filter' }, h('option', { value: '' }, 'All nights'), h('option', { value: 'long' }, '3 hours or longer'), Object.entries(TAGS).map(([v, l]) => h('option', { value: v }, l)))
   filters.value = filter
   filters.addEventListener('change', () => { filter = filters.value; show() })
   show()
@@ -372,6 +420,7 @@ export async function history(): Promise<Node[]> {
   return [
     heading('History', isSample ? 'Sample nights. They are made up and cannot be changed.' : 'Everything Daybreak has stored, on this PC only.'),
     h('section', { class: 'body' },
+      drainChart(trend, trend_other_pcs),
       h('div', { class: 'fields' }, h('label', { for: 'filter' }, 'Show', filters)), holder, h('div', { class: 'actions' }, compare, isSample ? null : [captureButton(), button('Import sleep report', pickReport)]), outcome,
       loose.length ? [h('h2', null, 'Menu tests without a stored night'), probeTable('Menu tests without a stored night', loose, '', isSample ? undefined : (p) => button('Delete', async () => { if (await confirmDelete('Delete this test?', `This removes the ${p.time} test of ${p.handler_name}.`)) { await attempt(() => api.deleteProbe(p.id)); await app.refresh() } }, 'plain', { 'aria-label': `Delete the ${p.time} test` }))] : null,
       isSample ? null : [h('h2', null, 'Storage'), h('div', { class: 'fields' }, h('label', { for: 'keep' }, 'Keep history for', keep)),

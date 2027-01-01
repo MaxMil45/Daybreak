@@ -35,8 +35,14 @@ fn nothing_claims_a_cause_or_adds_a_score() {
     let nights = store.nights().unwrap();
     for n in &nights {
         let m = morning::load(&store, Some(n.id)).unwrap().unwrap();
+        for a in m.intervals.iter().flat_map(|i| &i.activities) {
+            let s = a.similar_text.to_lowercase();
+            for word in ["unusual", "suspicious", "culprit", "caused"] {
+                assert!(!s.contains(word), "{word}: {}", a.similar_text);
+            }
+        }
         let text = export::markdown(&m, &export::Options { sample: true, activity_names: true, private_words: &[] }).to_lowercase();
-        for word in ["because of cloud", "due to", "responsible", "culprit", "health score", "suspect"] {
+        for word in ["because of cloud", "due to", "responsible", "culprit", "health score", "suspect", "unusual", "suspicious"] {
             assert!(!text.contains(word), "{word}");
         }
     }
@@ -186,4 +192,101 @@ fn a_menu_test_on_a_place_names_the_place() {
     assert!(m.menu.text.contains("classic empty space in a folder menu test"), "{}", m.menu.text);
     let text = export::markdown(&m, &export::Options { sample: true, activity_names: false, private_words: &[] });
     assert!(text.contains("| Empty space in a folder |") && !text.contains("folder-background"));
+}
+
+#[test]
+fn sample_activities_report_similar_nights_and_export_gates_them() {
+    let m = latest();
+    let acts: Vec<_> = m.intervals.iter().flat_map(|i| &i.activities).collect();
+    assert_eq!(acts[0].similar_text, "Listed on 5 of 5, whole-night median 2.5%");
+    assert_eq!(acts[1].similar_text, "Listed on 5 of 5, whole-night median 2.5%");
+    assert_eq!(acts[2].similar_text, "Listed on 5 of 5, whole-night median 0.5%");
+
+    let with_names = export::markdown(&m, &export::Options { sample: true, activity_names: true, private_words: &[] });
+    assert!(with_names.contains("Listed on 5 of 5, whole-night median 2.5%"), "{with_names}");
+    assert!(with_names.contains("Listed on 5 of 5, whole-night median 0.5%"), "{with_names}");
+    assert!(with_names.contains("Windows lists only its top items"));
+
+    let without_names = export::markdown(&m, &export::Options { sample: true, activity_names: false, private_words: &[] });
+    assert!(!without_names.contains("Listed on 5 of 5"), "{without_names}");
+
+    // Zero matches -> "No similar nights".
+    let nights = sample::store().unwrap().nights().unwrap();
+    let solo = morning::build(&nights[0], std::slice::from_ref(&nights[0]), &[]);
+    assert!(solo.intervals.iter().flat_map(|i| &i.activities).all(|a| a.similar_text == "No similar nights"));
+
+    // Missing shares on all matches -> "Listed on 5 of 5" with no median.
+    let mut no_shares = nights.clone();
+    for n in no_shares.iter_mut().skip(1) {
+        for i in &mut n.intervals {
+            for a in &mut i.activities {
+                a.active_percent = None;
+            }
+        }
+    }
+    let m2 = morning::build(&no_shares[0], &no_shares, &[]);
+    assert!(m2.intervals.iter().flat_map(|i| &i.activities).all(|a| a.similar_text == "Listed on 5 of 5"));
+}
+
+#[test]
+fn morning_prefers_main_sleep_and_explains_newer_short_sleeps_only_when_true() {
+    let empty = Store::in_memory().unwrap();
+    assert!(morning::load(&empty, None).unwrap().is_none());
+    let empty_hist = history::load(&empty).unwrap();
+    assert!(empty_hist.entries.is_empty() && empty_hist.trend.is_empty() && !empty_hist.trend_other_pcs);
+
+    // Sample report plus a 20-minute nap after the last night.
+    let nap = r#"<OsStateInstance Type="Sleep" TimeStamp="2026-03-10T13:00:00Z" LocalTimestamp="2026-03-10T13:00:00" Duration="12000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="42000" EntryFullCapacity="60000" ExitRemainingCapacity="41700" ExitFullCapacity="60000"/>"#;
+    let xml = std::str::from_utf8(sample::XML).unwrap().replace("</ScenarioInstances>", &format!("{nap}</ScenarioInstances>"));
+    let mut s = Store::in_memory().unwrap();
+    let added = s.add_report(&sleep_import::parse(xml.as_bytes()).unwrap(), None).unwrap();
+
+    let default_m = morning::load(&s, None).unwrap().unwrap();
+    assert_eq!(Some(default_m.case_id), added.latest_case);
+    assert_eq!(default_m.window, "23:00 – 07:00");
+    assert_eq!(default_m.newer_short_sleep.as_deref(), Some("A shorter sleep of 20 min came after this one."));
+    // Next night still steps to the nap; navigating there or to an older night never shows the line.
+    let nap_id = default_m.newer.unwrap();
+    let nap_m = morning::load(&s, Some(nap_id)).unwrap().unwrap();
+    assert_eq!(nap_m.length, "20 min");
+    assert_eq!(nap_m.newer_short_sleep, None);
+    let older_m = morning::load(&s, default_m.older).unwrap().unwrap();
+    assert_eq!(older_m.newer_short_sleep, None);
+
+    // History tags the nap as short_sleep and omits it from trend.
+    let h = history::load(&s).unwrap();
+    assert!(h.entries[0].tags.contains(&"short_sleep"));
+    assert!(!h.entries[1].tags.contains(&"short_sleep"));
+    assert_eq!(h.trend.len(), 6);
+    assert!(h.trend.windows(2).all(|w| w[0].resume_utc < w[1].resume_utc));
+    assert!(h.trend.last().unwrap().high_drain);
+    assert!(!h.trend_other_pcs);
+
+    // A second shorter nap updates the note to plural.
+    let nap2 = r#"<OsStateInstance Type="Sleep" TimeStamp="2026-03-10T16:00:00Z" LocalTimestamp="2026-03-10T16:00:00" Duration="21000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="41700" EntryFullCapacity="60000" ExitRemainingCapacity="41400" ExitFullCapacity="60000"/>"#;
+    let xml2 = std::str::from_utf8(sample::XML).unwrap().replace("</ScenarioInstances>", &format!("{nap}{nap2}</ScenarioInstances>"));
+    s.add_report(&sleep_import::parse(xml2.as_bytes()).unwrap(), None).unwrap();
+    let m_two = morning::load(&s, None).unwrap().unwrap();
+    assert_eq!(m_two.newer_short_sleep.as_deref(), Some("2 shorter sleeps came after this one (the latest was 35 min)."));
+}
+
+#[test]
+fn history_trend_keeps_latest_pc_only_and_handles_exact_3h_and_small_rise() {
+    let mut s = Store::in_memory().unwrap();
+    s.add_report(&sleep_import::parse(sample::XML).unwrap(), None).unwrap();
+    // Newer PC with two sleeps: exactly 3 h (with a small battery rise of 0.3 pts) and 4 h.
+    let other_pc = format!(
+        r#"<SleepStudy xmlns="{}"><SystemInformation><ComputerName>OTHER-PC</ComputerName></SystemInformation><ScenarioInstances>
+<OsStateInstance Type="Sleep" TimeStamp="2026-03-11T00:00:00Z" LocalTimestamp="2026-03-11T00:00:00" Duration="108000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="48180" ExitFullCapacity="60000"/>
+<OsStateInstance Type="Sleep" TimeStamp="2026-03-12T00:00:00Z" LocalTimestamp="2026-03-12T00:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="45600" ExitFullCapacity="60000"/>
+</ScenarioInstances></SleepStudy>"#,
+        sleep_import::NAMESPACE
+    );
+    s.add_report(&sleep_import::parse(other_pc.as_bytes()).unwrap(), None).unwrap();
+    let h = history::load(&s).unwrap();
+    assert!(h.trend_other_pcs);
+    assert_eq!(h.trend.len(), 2);
+    // Exactly 3 h is not tagged short_sleep and stays in the trend even with a small negative rate.
+    assert!(!h.entries[1].tags.contains(&"short_sleep"));
+    assert!(h.trend[0].rate < 0.0 && h.trend[1].rate > 0.0);
 }

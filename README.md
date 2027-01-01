@@ -33,7 +33,9 @@ powercfg /sleepstudy /output "%USERPROFILE%\Desktop\sleepstudy.xml" /xml /durati
 
 Then choose **Import sleep report**. The report needs a PC with Modern Standby. `powercfg /a` lists "Standby (S0 Low Power Idle)" if yours has it. Daybreak hides the button on a PC that does not.
 
-Beside each item that kept the PC active, **What to check** says where you could look. It is a suggestion, not a finding.
+Beside each item that kept the PC active, **On similar nights** shows how many matching nights also listed it (and, for the nights that did, its median share of the whole night), and **What to check** says where you could look. Windows lists only its top items, so not being listed does not mean an item was inactive, and **What to check** is a suggestion, not a finding.
+
+A short sleep under 3 hours does not displace a main sleep of 3 hours or longer from the previous 24 hours on the same PC when opening Morning report or after an import. Short sleeps stay in **History** (tagged **Short sleep**) and can still be opened with **Previous/Next** or filtered out with **3 hours or longer**. **History** also plots drain over time for sleeps of 3 hours or longer on the latest PC.
 
 If you sign in to the administrator prompt with a different account, the file goes to that account's desktop.
 

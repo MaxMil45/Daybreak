@@ -1,7 +1,7 @@
 //! The morning report: two independent findings about one resume.
 
 use crate::{clock, conditions, date, describe, hints, hours_text, millis, num, observation, outcome_text, place, total_us, Evidence};
-use case_engine::nights::{compare_night, Exclusion, Night, NightComparison, NightVerdict, PowerSource};
+use case_engine::nights::{activity_history, activity_key, compare_night, main_sleep, ActivityHistory, Exclusion, Night, NightComparison, NightVerdict, PowerSource};
 use case_engine::pairs::differences;
 use serde::Serialize;
 use sleep_import::State;
@@ -45,6 +45,8 @@ pub struct Finding {
 pub struct ActivityView {
     #[serde(flatten)]
     pub activity: sleep_import::Activity,
+    /// How often this item appeared on the matching nights, and its whole-night median share.
+    pub similar_text: String,
     /// What a person could look at next. Advice, not a finding.
     pub check: &'static str,
 }
@@ -95,6 +97,7 @@ pub struct Morning {
     pub intervals: Vec<IntervalView>,
     pub probes: Vec<ProbeView>,
     pub os_build: Option<String>,
+    pub newer_short_sleep: Option<String>,
     pub newer: Option<i64>,
     pub older: Option<i64>,
 }
@@ -287,8 +290,43 @@ fn headline(sleep: &NightComparison, menu: &Finding, probes: &[ProbeView]) -> (S
     (title.into(), format!("{drain} {menu_text}"))
 }
 
+fn similar_text(h: Option<&ActivityHistory>, similar: usize) -> String {
+    if similar == 0 {
+        return "No similar nights".into();
+    }
+    let Some(h) = h else {
+        return format!("Listed on 0 of {similar}");
+    };
+    match h.median_pct {
+        Some(m) if h.shares_known == h.listed => format!("Listed on {} of {}, whole-night median {}%", h.listed, h.similar, num(m)),
+        Some(m) => format!("Listed on {} of {}, whole-night median {}% (from {})", h.listed, h.similar, num(m), h.shares_known),
+        None => format!("Listed on {} of {}", h.listed, h.similar),
+    }
+}
+
+fn newer_short_sleep_note(night: &Night, nights: &[Night]) -> Option<String> {
+    let chosen = if nights.iter().all(|n| n.device == night.device) {
+        main_sleep(nights).map(|n| n.id)
+    } else {
+        let same: Vec<Night> = nights.iter().filter(|n| n.device == night.device).cloned().collect();
+        main_sleep(&same).map(|n| n.id)
+    };
+    if chosen != Some(night.id) {
+        return None;
+    }
+    let later: Vec<&Night> = nights.iter().filter(|n| n.device == night.device && n.resume_utc > night.resume_utc).collect();
+    let newest = later.iter().copied().max_by_key(|n| (n.resume_utc, n.id))?;
+    Some(if later.len() == 1 {
+        format!("A shorter sleep of {} came after this one.", hours_text(newest.duration_ms()))
+    } else {
+        format!("{} shorter sleeps came after this one (the latest was {}).", later.len(), hours_text(newest.duration_ms()))
+    })
+}
+
 pub fn build(night: &Night, nights: &[Night], probes: &[Probe]) -> Morning {
     let comparison = compare_night(night, nights);
+    let recurring = activity_history(night, &comparison, nights);
+    let similar = comparison.matches.len();
     let probes: Vec<ProbeView> = probes_for(night, nights, probes).into_iter().map(|p| probe_view(p, Some(night))).collect();
     let sleep = sleep_finding(night, &comparison);
     let menu = menu_finding(&probes);
@@ -316,7 +354,14 @@ pub fn build(night: &Night, nights: &[Night], probes: &[Probe]) -> Morning {
                 source: i.source.clone(),
                 entry_reason: i.entry_reason.clone(),
                 exit_reason: i.exit_reason.clone(),
-                activities: i.activities.iter().map(|a| ActivityView { check: hints::check(a), activity: a.clone() }).collect(),
+                activities: i
+                    .activities
+                    .iter()
+                    .map(|a| {
+                        let key = activity_key(&a.name, &a.kind);
+                        ActivityView { similar_text: similar_text(recurring.get(&key), similar), check: hints::check(a), activity: a.clone() }
+                    })
+                    .collect(),
                 gap_before_min: gap,
             }
         })
@@ -351,18 +396,19 @@ pub fn build(night: &Night, nights: &[Night], probes: &[Probe]) -> Morning {
         intervals,
         probes,
         os_build: night.os_build.clone(),
+        newer_short_sleep: newer_short_sleep_note(night, nights),
         // `nights` is newest first.
         newer: position.and_then(|p| p.checked_sub(1)).map(|p| nights[p].id),
         older: position.and_then(|p| nights.get(p + 1)).map(|n| n.id),
     }
 }
 
-/// The report for one case, or for the latest night when `case_id` is `None`.
+/// The report for one case, or for the default main sleep when `case_id` is `None`.
 pub fn load(store: &Store, case_id: Option<i64>) -> Result<Option<Morning>> {
     let nights = store.nights()?;
     let night = match case_id {
         Some(id) => nights.iter().find(|n| n.id == id),
-        None => nights.first(),
+        None => main_sleep(&nights),
     };
     let Some(night) = night else { return Ok(None) };
     Ok(Some(build(night, &nights, &store.probes()?)))

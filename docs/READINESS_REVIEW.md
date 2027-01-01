@@ -35,6 +35,8 @@ Done since the review, with automatic tests:
 - [x] Overlapping sleep sessions, clock changes during a wait and a deleted baseline night no longer give wrong results.
 - [x] Each cause of activity has a place to look, worded as a suggestion.
 - [x] Menus can be tested on folders, the Windows drive, empty space and the desktop.
+- [x] Short sleeps under 3 hours no longer displace a recent main sleep on Morning report or after import, and History tags them and plots drain over time for sleeps of 3 hours or longer.
+- [x] SleepLens shows how often each reported activity appeared on similar nights (and its whole-night median share), without claiming a cause.
 - [x] GitHub builds and tests each pull request and checks the libraries. The package has a checksum.
 
 Still open, so the score stays at **6/10** until they are done:

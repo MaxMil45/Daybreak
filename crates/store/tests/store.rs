@@ -139,3 +139,64 @@ fn only_an_unreadable_file_counts_as_damaged() {
     assert!(!Store::open(dir.path()).err().unwrap().is_damaged());
     assert!(!Error::NewerSchema(99).is_damaged());
 }
+
+fn multi_report(pc: &str, rows: &[(&str, i64)]) -> sleep_import::Report {
+    const MIN: i64 = 600_000_000;
+    let body: String = rows
+        .iter()
+        .map(|(start, mins)| {
+            format!(
+                r#"<OsStateInstance Type="Sleep" LocalTimestamp="{start}" Duration="{}" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="45000" ExitFullCapacity="60000"/>"#,
+                mins * MIN
+            )
+        })
+        .collect();
+    parse(
+        format!(
+            r#"<SleepStudy xmlns="{}"><ReportInformation><ScanTime>2026-03-10T18:00:00Z</ScanTime><LocalScanTime>2026-03-10T18:00:00</LocalScanTime></ReportInformation>
+<SystemInformation><ComputerName>{pc}</ComputerName><OSBuild>26300.1</OSBuild></SystemInformation><ScenarioInstances>{body}</ScenarioInstances></SleepStudy>"#,
+            sleep_import::NAMESPACE
+        )
+        .as_bytes(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn import_prefers_main_sleep_over_short_nap_including_reimport_and_merges() {
+    let mut s = Store::in_memory().unwrap();
+    // Main sleep (8 h) + short nap (20 min) in one report -> latest_case is the main sleep.
+    let rep = multi_report("A", &[("2026-03-09T23:00:00", 8 * 60), ("2026-03-10T13:00:00", 20)]);
+    let a = s.add_report(&rep, Some(NOW)).unwrap();
+    let nights = s.nights().unwrap();
+    let main_id = nights.iter().find(|n| n.hours() >= 3.0).unwrap().id;
+    let nap_id = nights.iter().find(|n| n.hours() < 3.0).unwrap().id;
+    assert_eq!(a.latest_case, Some(main_id));
+    assert_ne!(main_id, nap_id);
+
+    // Re-importing the same report (both already stored) still picks the main sleep.
+    let again = s.add_report(&rep, Some(NOW)).unwrap();
+    assert_eq!((again.added, again.already_known, again.latest_case), (0, 2, Some(main_id)));
+
+    // Overlapping rows that merge and delete an earlier row still yield a surviving main_sleep id.
+    let mut s2 = Store::in_memory().unwrap();
+    let _p1 = s2.add_report(&multi_report("A", &[("2026-03-09T22:00:00", 3 * 60)]), Some(NOW)).unwrap();
+    let _p2 = s2.add_report(&multi_report("A", &[("2026-03-10T03:00:00", 4 * 60)]), Some(NOW)).unwrap();
+    let merged = s2.add_report(&multi_report("A", &[("2026-03-09T22:00:00", 9 * 60), ("2026-03-10T13:00:00", 20)]), Some(NOW)).unwrap();
+    let stored_ids: Vec<i64> = s2.nights().unwrap().iter().map(|n| n.id).collect();
+    assert!(stored_ids.contains(&merged.latest_case.unwrap()));
+    let picked = s2.nights().unwrap().into_iter().find(|n| n.id == merged.latest_case.unwrap()).unwrap();
+    assert_eq!(picked.hours(), 9.0);
+
+    // Too-old main sleep is excluded from selection, so a fresh nap wins.
+    let mut s3 = Store::in_memory().unwrap();
+    let old_plus_nap = multi_report("A", &[("2026-01-01T23:00:00", 8 * 60), ("2026-03-10T13:00:00", 20)]);
+    let res = s3.add_report(&old_plus_nap, Some(NOW)).unwrap();
+    assert_eq!((res.too_old, res.added), (1, 1));
+    assert_eq!(res.latest_case, Some(s3.nights().unwrap()[0].id));
+
+    // Only short sleeps -> picks the newest short sleep.
+    let mut s4 = Store::in_memory().unwrap();
+    let shorts = s4.add_report(&multi_report("A", &[("2026-03-10T10:00:00", 15), ("2026-03-10T13:00:00", 25)]), Some(NOW)).unwrap();
+    assert_eq!(shorts.latest_case, Some(s4.nights().unwrap()[0].id));
+}

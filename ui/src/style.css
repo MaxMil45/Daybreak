@@ -75,7 +75,7 @@ td { color: var(--soft); min-width: 64px; }
 
 .chart { margin: 14px 0; display: grid; grid-template-columns: auto 1fr; gap: 0 10px; }
 .axis { display: flex; flex-direction: column; justify-content: space-between; height: 150px; font-size: 12px; color: var(--soft); text-align: right; line-height: 1; }
-.area svg { display: block; width: 100%; height: 150px; overflow: visible; }
+.area > svg, .trend-svg { display: block; width: 100%; height: 150px; overflow: visible; }
 .area line { stroke: var(--peach); stroke-width: 3; stroke-linecap: round; }
 .area line.guide { stroke: #ffffff1f; stroke-width: 1; }
 .band { display: flex; margin-top: 8px; height: 22px; border-radius: 5px; overflow: hidden; }
@@ -85,6 +85,15 @@ td { color: var(--soft); min-width: 64px; }
 .seg.hibernate { background: #25504c; }
 .seg.gap, .seg.unknown { background: repeating-linear-gradient(135deg, #2a3443 0 5px, #1a222e 5px 10px); }
 figcaption { grid-column: 2; font-size: 13px; color: var(--soft); margin-top: 6px; }
+.trend-card { margin: 14px 0 18px; }
+.trend-plot { padding: 0 7px; }
+.trend-dates { margin-top: 10px; }
+.dot { fill: var(--teal); stroke: var(--raised); stroke-width: 1.5; }
+.dot.high { fill: var(--peach); }
+.trend figcaption { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.legend-icon { flex: none; overflow: visible; }
 
 label { display: grid; gap: 4px; font-size: 13px; color: var(--soft); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin: 10px 0; }
@@ -125,6 +134,9 @@ dialog .actions { justify-content: flex-end; }
   .fill.cool { background: LinkText; }
   .seg { border-right: 2px solid Canvas; }
   .area line { stroke: CanvasText; }
+  .area line.guide { stroke: GrayText; }
+  .dot { forced-color-adjust: none; fill: CanvasText; stroke: Canvas; }
+  .dot.high { fill: Highlight; stroke: CanvasText; stroke-width: 1.5; }
   button.tab[aria-current], button.primary { border: 2px solid Highlight; }
   .skip:focus, :focus-visible { outline: 3px solid Highlight; }
 }

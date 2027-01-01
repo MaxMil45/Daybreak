@@ -3,7 +3,7 @@
 use crate::median;
 use serde::{Deserialize, Serialize};
 use sleep_import::{Interval, State};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub const SESSION_DEFINITION: &str = "rest-run-1";
 pub const SESSION_DEFINITION_TEXT: &str =
@@ -12,6 +12,10 @@ const MAX_GAP_MS: i64 = 2 * 60_000;
 const MAX_AWAKE_MS: i64 = 5 * 60_000;
 const MIN_NIGHT_MS: i64 = 10 * 60_000;
 const DAY_MS: i64 = 86_400_000;
+/// Sleeps shorter than this are short sleeps and do not displace a recent main sleep by default.
+pub const MAIN_SLEEP_MIN_MS: i64 = 3 * 3_600_000;
+/// How far back from a short newest sleep a main sleep on the same device can still be preferred.
+pub const MAIN_SLEEP_LOOKBACK_MS: i64 = DAY_MS;
 pub const MATCH_WINDOW_DAYS: i64 = 30;
 pub const MIN_MATCHES: usize = 5;
 const DURATION_TOLERANCE: f64 = 0.25;
@@ -159,6 +163,118 @@ fn finish(rows: Vec<Interval>, next: Option<&Interval>, device: &str, os_build: 
         session_definition: SESSION_DEFINITION.into(),
         intervals: rows,
     })
+}
+
+/// True when a sleep is shorter than the main-sleep threshold (3 hours).
+pub fn is_short_sleep(n: &Night) -> bool {
+    n.duration_ms() < MAIN_SLEEP_MIN_MS
+}
+
+/// Picks the sleep to show by default: the newest sleep, unless it is shorter than
+/// `MAIN_SLEEP_MIN_MS` and a sleep of at least `MAIN_SLEEP_MIN_MS` on the same device ended
+/// within the previous `MAIN_SLEEP_LOOKBACK_MS`.
+pub fn main_sleep(nights: &[Night]) -> Option<&Night> {
+    let newest = nights.iter().max_by_key(|n| (n.resume_utc, n.id))?;
+    if !is_short_sleep(newest) {
+        return Some(newest);
+    }
+    nights
+        .iter()
+        .filter(|n| {
+            n.device == newest.device
+                && !is_short_sleep(n)
+                && n.resume_utc <= newest.resume_utc
+                && newest.resume_utc - n.resume_utc <= MAIN_SLEEP_LOOKBACK_MS
+        })
+        .max_by_key(|n| (n.resume_utc, n.id))
+        .or(Some(newest))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ActivityHistory {
+    pub listed: usize,
+    pub similar: usize,
+    pub shares_known: usize,
+    pub median_pct: Option<f64>,
+}
+
+/// Case-insensitive key matching an activity by both name and type.
+pub fn activity_key(name: &str, kind: &str) -> (String, String) {
+    (name.to_lowercase(), kind.to_lowercase())
+}
+
+/// Counts how many nights in `comparison.matches` listed each activity on `target`, and the median
+/// whole-night share across those nights where it can be worked out.
+///
+/// Combining shares within one night: for each matched night, an item's whole-night share is the
+/// duration-weighted sum of its reported interval shares divided by the night's total covered
+/// interval duration (`sum(min(interval_pct, 100) * interval_ms) / sum(all_interval_ms)`). Intervals
+/// where the item is not listed contribute 0 to the numerator while their duration stays in the
+/// denominator, keeping the whole-night figure independent of how Windows splits a night into
+/// intervals. If any listed occurrence of the item on a night lacks `active_percent`, or the night
+/// has no positive interval duration, the night is still counted once in `listed` but omitted from
+/// the median share so missing data is never turned into 0.
+pub fn activity_history(target: &Night, comparison: &NightComparison, nights: &[Night]) -> HashMap<(String, String), ActivityHistory> {
+    let similar = comparison.matches.len();
+    let target_keys: HashSet<(String, String)> = target
+        .intervals
+        .iter()
+        .flat_map(|i| i.activities.iter().map(|a| activity_key(&a.name, &a.kind)))
+        .collect();
+    if target_keys.is_empty() || similar == 0 {
+        return target_keys
+            .into_iter()
+            .map(|k| (k, ActivityHistory { listed: 0, similar, shares_known: 0, median_pct: None }))
+            .collect();
+    }
+
+    let match_ids: HashSet<i64> = comparison.matches.iter().map(|m| m.id).collect();
+    let mut acc: HashMap<(String, String), (usize, Vec<f64>)> = HashMap::with_capacity(target_keys.len());
+
+    for other in nights.iter().filter(|n| match_ids.contains(&n.id)) {
+        let total_ms: i64 = other.intervals.iter().map(|i| i.duration_ms().max(0)).sum();
+        let mut night_totals: HashMap<(String, String), Option<f64>> = HashMap::new();
+        for interval in &other.intervals {
+            let dur = interval.duration_ms().max(0) as f64;
+            let mut interval_totals: HashMap<(String, String), Option<f64>> = HashMap::new();
+            for a in &interval.activities {
+                let key = activity_key(&a.name, &a.kind);
+                if !target_keys.contains(&key) {
+                    continue;
+                }
+                interval_totals
+                    .entry(key)
+                    .and_modify(|sum| *sum = sum.zip(a.active_percent).map(|(s, p)| s + p))
+                    .or_insert(a.active_percent);
+            }
+            for (key, pct) in interval_totals {
+                let weighted = pct.map(|p| p.min(100.0) * dur);
+                night_totals
+                    .entry(key)
+                    .and_modify(|w| *w = w.zip(weighted).map(|(a, b)| a + b))
+                    .or_insert(weighted);
+            }
+        }
+        for (key, weighted) in night_totals {
+            let entry = acc.entry(key).or_default();
+            entry.0 += 1;
+            if total_ms > 0 {
+                if let Some(w) = weighted {
+                    entry.1.push(w / total_ms as f64);
+                }
+            }
+        }
+    }
+
+    target_keys
+        .into_iter()
+        .map(|key| {
+            let (listed, shares) = acc.remove(&key).unwrap_or_default();
+            let shares_known = shares.len();
+            let median_pct = median(&shares);
+            (key, ActivityHistory { listed, similar, shares_known, median_pct })
+        })
+        .collect()
 }
 
 /// Links a time to a night only when exactly one resume is close enough.
@@ -435,5 +551,126 @@ mod tests {
         assert_eq!(link_resume(&[(1, 0), (2, 10 * H)], 60_000, 300_000), Some(1));
         assert_eq!(link_resume(&[(1, 0), (2, 120_000)], 60_000, 300_000), None);
         assert_eq!(link_resume(&[(1, 0)], H, 300_000), None);
+    }
+
+    fn sleep_at(id: i64, device: &str, start_ms: i64, dur_ms: i64) -> Night {
+        let interval = Interval {
+            start_utc: start_ms,
+            end_utc: start_ms + dur_ms,
+            offset_min: 0,
+            state: State::Sleep,
+            source: "OsStateInstance".into(),
+            on_ac: Some(false),
+            start_pct: Some(80.0),
+            end_pct: Some(76.0),
+            drop_mwh: Some(2400.0),
+            battery_changed: false,
+            sw_low_power_pct: None,
+            hw_low_power_pct: None,
+            entry_reason: None,
+            exit_reason: None,
+            activities: vec![],
+        };
+        let mut n = build_nights(&[interval], device, Some("1")).remove(0);
+        n.id = id;
+        n
+    }
+
+    #[test]
+    fn main_sleep_prefers_recent_main_sleep_over_short_nap_with_exact_boundaries() {
+        assert_eq!(main_sleep(&[]), None);
+
+        // Only short sleeps: keep the newest short sleep.
+        let s1 = sleep_at(1, "A", 0, 20 * 60_000);
+        let s2 = sleep_at(2, "A", 2 * H, 30 * 60_000);
+        assert_eq!(main_sleep(&[s1.clone(), s2.clone()]).map(|n| n.id), Some(2));
+        assert_eq!(main_sleep(&[s2, s1]).map(|n| n.id), Some(2));
+
+        // Exactly 3 h counts as a main sleep (both as newest and as fallback).
+        let main_8h = sleep_at(10, "A", 0, 8 * H); // ends at 8h
+        let exact_3h = sleep_at(11, "A", 12 * H, MAIN_SLEEP_MIN_MS); // ends at 15h
+        assert_eq!(main_sleep(&[main_8h.clone(), exact_3h.clone()]).map(|n| n.id), Some(11));
+
+        // Exactly 24 h lookback from newest nap end to 3 h sleep end counts.
+        let nap_at_24h = sleep_at(12, "A", 15 * H + MAIN_SLEEP_LOOKBACK_MS - 20 * 60_000, 20 * 60_000);
+        assert_eq!(nap_at_24h.resume_utc - exact_3h.resume_utc, MAIN_SLEEP_LOOKBACK_MS);
+        assert_eq!(main_sleep(&[main_8h.clone(), exact_3h.clone(), nap_at_24h]).map(|n| n.id), Some(11));
+
+        // 1 ms beyond 24 h does not qualify: keep the newest short sleep.
+        let nap_past_24h = sleep_at(13, "A", 15 * H + MAIN_SLEEP_LOOKBACK_MS - 20 * 60_000 + 1, 20 * 60_000);
+        assert_eq!(main_sleep(&[main_8h.clone(), exact_3h.clone(), nap_past_24h]).map(|n| n.id), Some(13));
+
+        // Other device does not qualify.
+        let nap_other_pc = sleep_at(14, "B", 16 * H, 20 * 60_000);
+        assert_eq!(main_sleep(&[main_8h.clone(), exact_3h.clone(), nap_other_pc]).map(|n| n.id), Some(14));
+
+        // Multiple naps after a main sleep still prefer the main sleep.
+        let nap1 = sleep_at(15, "A", 16 * H, 15 * 60_000);
+        let nap2 = sleep_at(16, "A", 19 * H, 25 * 60_000);
+        assert_eq!(main_sleep(&[nap2, main_8h, exact_3h, nap1]).map(|n| n.id), Some(11));
+    }
+
+    fn act(name: &str, kind: &str, pct: Option<f64>) -> sleep_import::Activity {
+        sleep_import::Activity { name: name.into(), kind: kind.into(), active_percent: pct, active_ms: None }
+    }
+
+    #[test]
+    fn activity_history_weights_intervals_matches_case_and_type_and_respects_missing_shares() {
+        let mut target = night(99, 10, 8.0, 12.0);
+        target.intervals[0].activities = vec![
+            act("WiFi", "Device", Some(20.0)),
+            act("WiFi", "Activator", Some(5.0)),
+            act("Unseen", "Device", Some(8.0)),
+        ];
+
+        // Zero matches.
+        let empty = compare_night(&target, &[]);
+        let h0 = activity_history(&target, &empty, &[]);
+        assert_eq!(h0[&activity_key("WiFi", "Device")], ActivityHistory { listed: 0, similar: 0, shares_known: 0, median_pct: None });
+
+        // Night 1: two unequal intervals (1 h at 20%, 7 h at 4%) -> weighted (20*1 + 4*7)/8 = 6% (not average 12% or sum 24%).
+        // Also has ("wifi", "device") in different case and ("WiFi", "Activator") missing share.
+        let mut i1a = row(24.0, 1.0, State::Sleep, 80.0, 79.0);
+        i1a.activities = vec![act("wifi", "DEVICE", Some(20.0))];
+        let mut i1b = row(25.0, 7.0, State::Sleep, 79.0, 76.0);
+        i1b.activities = vec![act("WIFI", "device", Some(4.0)), act("WiFi", "Activator", None)];
+        let mut n1 = build_nights(&[i1a, i1b], "A", Some("1")).remove(0);
+        n1.id = 1;
+
+        // Night 2: two 4 h intervals, WiFi listed only in second at 10% -> whole-night share = (10*4)/8 = 5.0%.
+        let i2a = row(48.0, 4.0, State::Sleep, 80.0, 78.0);
+        let mut i2b = row(52.0, 4.0, State::Sleep, 78.0, 76.0);
+        i2b.activities = vec![act("WiFi", "Device", Some(10.0))];
+        let mut n2 = build_nights(&[i2a, i2b], "A", Some("1")).remove(0);
+        n2.id = 2;
+
+        // Night 3: WiFi listed in two intervals, second has missing share -> counted as listed, omitted from median.
+        let mut i3a = row(72.0, 4.0, State::Sleep, 80.0, 78.0);
+        i3a.activities = vec![act("WiFi", "Device", Some(12.0))];
+        let mut i3b = row(76.0, 4.0, State::Sleep, 78.0, 76.0);
+        i3b.activities = vec![act("WiFi", "Device", None)];
+        let mut n3 = build_nights(&[i3a, i3b], "A", Some("1")).remove(0);
+        n3.id = 3;
+
+        // Night 4: stored with older session_definition -> excluded from matches and ignored here.
+        let mut n4 = night(4, 5, 8.0, 4.0);
+        n4.session_definition = "old-def".into();
+        n4.intervals[0].activities = vec![act("Unseen", "Device", Some(50.0))];
+
+        let all = [n1, n2, n3, n4];
+        let cmp = compare_night(&target, &all);
+        assert_eq!(cmp.matches.len(), 3);
+        let hist = activity_history(&target, &cmp, &all);
+
+        let wifi_dev = &hist[&activity_key("WiFi", "Device")];
+        assert_eq!((wifi_dev.listed, wifi_dev.similar, wifi_dev.shares_known), (3, 3, 2));
+        // Median of [6.0, 5.0] = 5.5.
+        assert!((wifi_dev.median_pct.unwrap() - 5.5).abs() < 1e-9, "{wifi_dev:?}");
+
+        // Same name, different type: counted only on n1, with missing share -> no median.
+        assert_eq!(hist[&activity_key("WiFi", "Activator")], ActivityHistory { listed: 1, similar: 3, shares_known: 0, median_pct: None });
+
+        // Unseen on all matching nights (n4 was excluded for older session_definition).
+        assert_eq!(hist[&activity_key("Unseen", "Device")], ActivityHistory { listed: 0, similar: 3, shares_known: 0, median_pct: None });
     }
 }

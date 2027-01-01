@@ -247,3 +247,26 @@ fn folders_drives_and_the_desktop_can_be_tested() {
     s.clear_all().unwrap();
     assert!(!dir.path().join("test-files").exists());
 }
+
+#[test]
+fn importing_a_report_ending_in_a_nap_opens_the_main_sleep() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(&dir);
+    let main_start = chrono::Utc::now().naive_utc() - chrono::Duration::hours(12);
+    let nap_start = main_start + chrono::Duration::hours(10);
+    let xml = format!(
+        r#"<SleepStudy xmlns="{}"><SystemInformation><ComputerName>NAP-PC</ComputerName></SystemInformation><ScenarioInstances>
+<OsStateInstance Type="Sleep" TimeStamp="{m}Z" LocalTimestamp="{m}" Duration="288000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="45000" ExitFullCapacity="60000"/>
+<OsStateInstance Type="Sleep" TimeStamp="{n}Z" LocalTimestamp="{n}" Duration="12000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="45000" EntryFullCapacity="60000" ExitRemainingCapacity="44700" ExitFullCapacity="60000"/>
+</ScenarioInstances></SleepStudy>"#,
+        sleep_import::NAMESPACE,
+        m = main_start.format("%Y-%m-%dT%H:%M:%S"),
+        n = nap_start.format("%Y-%m-%dT%H:%M:%S")
+    );
+    let imported = s.import(xml.as_bytes()).unwrap();
+    let m = s.morning(Workspace::Real, None).unwrap().unwrap();
+    assert_eq!(imported.added.latest_case, Some(m.case_id));
+    assert_eq!(m.length, "8 h");
+    assert_eq!(m.newer_short_sleep.as_deref(), Some("A shorter sleep of 20 min came after this one."));
+    assert!(m.newer.is_some());
+}
