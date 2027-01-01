@@ -66,6 +66,14 @@ impl Phase {
         }
     }
 
+    /// Windows woke for a moment and went straight back to sleep, so the wake it reported was not the real one.
+    pub fn still_asleep(&mut self) {
+        match self {
+            Self::Armed | Self::Waiting { slot: 0, .. } => *self = Self::Asleep,
+            _ => self.on_suspend(),
+        }
+    }
+
     /// Only a resume that follows a suspend this app saw counts as verified. Windows can send more than
     /// one resume notice for one wake; the first one sets the time.
     pub fn on_resume(&mut self, wall_ms: i64, mono_ms: i64) {
@@ -171,6 +179,17 @@ mod tests {
         p.stop(Stop::Cancelled);
         p.on_probe_done(true); // the late result must not revive it
         assert_eq!(p, Phase::Unpaired { reason: Stop::Cancelled });
+    }
+
+    #[test]
+    fn a_brief_wake_inside_one_sleep_moves_the_start() {
+        let mut p = resumed();
+        p.still_asleep();
+        p.on_resume(1_500_000, 500_000);
+        assert_eq!(p, Phase::Waiting { slot: 0, resume_wall: 1_500_000, resume_mono: 500_000 });
+        p.on_tick(Now { wall_ms: 1_560_100, mono_ms: 560_100, unlocked: true, visible: true });
+        p.still_asleep(); // a test was already running, so this pair is lost
+        assert_eq!(p, Phase::Unpaired { reason: Stop::SleptAgain });
     }
 
     #[test]

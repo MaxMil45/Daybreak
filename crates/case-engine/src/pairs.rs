@@ -102,7 +102,7 @@ pub fn differences(a: &Conditions, b: &Conditions) -> Vec<&'static str> {
     // An unknown version cannot be shown to be the same one.
     check(a.handler_version == b.handler_version && a.handler_version.is_some(), "handler version");
     check(a.arch == b.arch, "architecture");
-    check(a.fixture == b.fixture, "test file");
+    check(a.fixture == b.fixture, "what was right-clicked");
     check(a.flags == b.flags, "menu flags");
     check(a.worker_mode == b.worker_mode, "worker mode");
     check(a.on_ac == b.on_ac && a.on_ac.is_some(), "power source");

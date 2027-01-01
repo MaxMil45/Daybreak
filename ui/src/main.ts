@@ -15,13 +15,14 @@ const toast = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite', 
 let timer = 0
 let turn = 0
 
-app.say = (message, bad = false) => {
+// Errors, and anything marked `keep`, stay until they are dismissed.
+app.say = (message, bad = false, keep = bad) => {
   window.clearTimeout(timer)
   toast.className = bad ? 'toast bad' : 'toast'
   toast.setAttribute('role', bad ? 'alert' : 'status')
   toast.replaceChildren(h('span', null, message), button('Dismiss', () => { toast.hidden = true }))
   toast.hidden = false
-  if (!bad) timer = window.setTimeout(() => { toast.hidden = true }, 9000)
+  if (!keep) timer = window.setTimeout(() => { toast.hidden = true }, 9000)
 }
 
 async function render(moveFocus: boolean) {

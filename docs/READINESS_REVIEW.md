@@ -25,3 +25,20 @@ A Windows user can investigate a night of battery drain or a slow classic menu h
 - [ ] **Release readiness (2 points)** — Complete the two-PC calibration above and record Windows versions, power mode and run order. On a clean account exercise the portable package offline from a path with spaces. Check restart, deletion and recovery from a damaged import.
 
 Reassess from 6/10 against the four categories above. Keep credit for existing evidence. For each completed check, record the build, environment, expected and observed result, and a link to the test or anonymised notes. Reserve full marks for demonstrated results with no unresolved critical failures in the supported workflow.
+
+## Update · 1 January 2027
+
+Done since the review, with automatic tests:
+
+- [x] Modern Standby is checked, and the report can be captured from the app for the last 28 days.
+- [x] A damaged database can be set aside and kept, so Daybreak still opens.
+- [x] Overlapping sleep sessions, clock changes during a wait and a deleted baseline night no longer give wrong results.
+- [x] Each cause of activity has a place to look, worded as a suggestion.
+- [x] Menus can be tested on folders, the Windows drive, empty space and the desktop.
+- [x] GitHub builds and tests each pull request and checks the libraries. The package has a checksum.
+
+Still open, so the score stays at **6/10** until they are done:
+
+- [ ] Accept and refuse the Windows permission prompt on a laptop with Modern Standby, and compare the result with the Windows report.
+- [ ] Repeat the two-PC menu calibration, including one folder and one desktop handler.
+- [ ] Run the packaged build on a clean Windows account.

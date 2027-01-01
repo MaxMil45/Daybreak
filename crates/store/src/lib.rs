@@ -35,6 +35,13 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+impl Error {
+    /// True when the file itself is unreadable, rather than busy, full or from a newer version.
+    pub fn is_damaged(&self) -> bool {
+        use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+        matches!(self, Self::Db(e) if matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)))
+    }
+}
 
 /// One run of the menu worker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -218,6 +225,8 @@ impl Store {
             // Reuse the id so experiments pinned to this night stay pinned.
             let keep = overlapping.first().map(|(id, _)| *id);
             for (id, _) in overlapping.iter().skip(1) {
+                // These are parts of the same night, so a retest pinned to one of them moves to the night that stays.
+                tx.execute("UPDATE experiment SET baseline_case=?1 WHERE baseline_case=?2", params![keep, id])?;
                 tx.execute("DELETE FROM night WHERE id=?", [id])?;
             }
             out.latest_case = Some(insert_night(&tx, night, keep)?);

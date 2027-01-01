@@ -14,7 +14,7 @@ type Go = (view: View, change?: Partial<typeof state>) => Promise<void>
 export const app = {
   go: (async () => {}) as Go,
   refresh: async () => {},
-  say: (_message: string, _bad?: boolean) => {},
+  say: (_message: string, _bad?: boolean, _keep?: boolean) => {},
 }
 /** Runs an action and shows any refusal from the back end. */
 export async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {

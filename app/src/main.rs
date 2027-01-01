@@ -4,11 +4,11 @@ mod power;
 
 use casebook::{history::History, morning::{Morning, ProbeView}, retest::{CaseComparison, ExperimentView, PairsView}};
 use menu_worker::discovery::Handler;
-use session::{Capabilities, Imported, NewExperiment, ProbeRequest, Res, Session, Workspace};
-use std::path::PathBuf;
+use session::{Capabilities, Imported, NewExperiment, OpenError, ProbeRequest, Res, Session, Workspace};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 type S<'a> = State<'a, Arc<Session>>;
 struct WakeTests(bool);
@@ -31,6 +31,11 @@ fn import_report(s: S, request: tauri::ipc::Request) -> Res<Imported> {
         tauri::ipc::InvokeBody::Raw(bytes) => s.import(bytes),
         _ => Err("The report could not be read.".into()),
     }
+}
+/// Windows asks for permission first. `null` means the person said no.
+#[tauri::command(async)]
+fn capture_report(s: S, window: tauri::WebviewWindow) -> Res<Option<Imported>> {
+    s.capture(window.hwnd().map_or(0, |h| h.0 as isize))
 }
 #[tauri::command(async)]
 fn morning(s: S, workspace: Workspace, case_id: Option<i64>) -> Res<Option<Morning>> {
@@ -114,6 +119,32 @@ fn save_export(app: AppHandle, s: S, workspace: Workspace, case_id: i64, activit
     Ok(true)
 }
 
+/// Offers a way past a damaged file. The choice is the user's, and the old file is kept.
+fn open_data(app: &AppHandle, dir: &Path) -> Option<Session> {
+    let show = |message: String| app.dialog().message(message).title("Daybreak cannot open its data").kind(MessageDialogKind::Error);
+    match Session::open(dir, worker_path()) {
+        Ok(s) => return Some(s),
+        Err(OpenError::Other(message)) => {
+            show(message).blocking_show();
+            return None;
+        }
+        Err(OpenError::Damaged) => {}
+    }
+    let question = "The file with your saved nights and tests is damaged, so Daybreak cannot read it.\n\n\
+        Daybreak can start again with an empty history. The damaged file is renamed and kept, not deleted.";
+    let buttons = MessageDialogButtons::OkCancelCustom("Keep it and start again".into(), "Close".into());
+    if !show(question.into()).buttons(buttons).blocking_show() {
+        return None;
+    }
+    let opened = session::set_aside(dir).and_then(|_| {
+        Session::open(dir, worker_path()).map_err(|e| match e {
+            OpenError::Other(message) => message,
+            OpenError::Damaged => "The new file could not be read either. The disk may have a problem.".into(),
+        })
+    });
+    opened.map_err(|message| show(message).blocking_show()).ok()
+}
+
 fn worker_path() -> PathBuf {
     std::env::current_exe().unwrap_or_default().with_file_name("daybreak-worker.exe")
 }
@@ -128,7 +159,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            capabilities, import_report, morning, history, experiments, compare_cases, compare_probes, list_handlers, run_probe, cancel_probe,
+            capabilities, import_report, capture_report, morning, history, experiments, compare_cases, compare_probes, list_handlers, run_probe, cancel_probe,
             create_experiment, arm_wake_test, disarm_wake_test, delete_case, delete_probe, delete_experiment, clear_all, set_retention, export_preview, save_export
         ])
         .setup(|app| {
@@ -136,13 +167,8 @@ fn main() {
                 Some(dir) => dir.into(),
                 None => app.path().app_local_data_dir()?,
             };
-            let session = match Session::open(&dir, worker_path()) {
-                Ok(s) => Arc::new(s),
-                Err(message) => {
-                    app.dialog().message(message).title("Daybreak cannot open its data").blocking_show();
-                    std::process::exit(1);
-                }
-            };
+            let Some(session) = open_data(app.handle(), &dir) else { std::process::exit(1) };
+            let session = Arc::new(session);
             app.manage(session.clone());
             app.manage(WakeTests(power::watch(session.clone())));
             let handle = app.handle().clone();

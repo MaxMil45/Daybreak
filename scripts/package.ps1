@@ -1,4 +1,4 @@
-# Builds the interface and the programs, then puts a runnable copy in dist\Daybreak and a zip of it in dist. Installs nothing.
+# Builds the interface and the programs, then puts a runnable copy in dist\Daybreak and a zip of it in dist, with the checksum of the zip. Installs nothing.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 function Invoke-Step([string]$dir, [scriptblock]$step) {
@@ -19,5 +19,9 @@ foreach ($f in 'daybreak.exe', 'daybreak-worker.exe', 'daybreak_test_handler.dll
 Copy-Item "$root\LICENSE" "$out\LICENSE.txt" -Force
 Invoke-Step $root { node scripts/notices.mjs "$out\THIRD-PARTY-LICENCES.txt" }
 $version = (Get-Content "$root\Cargo.toml" | Select-String '^version = "(.+)"').Matches[0].Groups[1].Value
-Compress-Archive $out "$root\dist\Daybreak-$version-windows-x64.zip" -Force
+$zip = "$root\dist\Daybreak-$version-windows-x64.zip"
+Compress-Archive $out $zip -Force
+# Same layout as sha256sum, so either tool can check the download.
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText("$zip.sha256", "$hash  $(Split-Path $zip -Leaf)`n")
 Get-ChildItem $out | Select-Object Name, Length

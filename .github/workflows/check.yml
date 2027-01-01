@@ -1,0 +1,45 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # The interface is embedded in the program, so it is built first.
+      - run: npm ci && npm run build
+        working-directory: ui
+      - run: cargo build --workspace --locked
+      # These machines run as administrator, where Daybreak refuses to run menu handlers.
+      # tests/worker.rs and tests/session.rs need a normal account, so they run on a PC before merging.
+      - run: cargo test --locked -p sleep-import -p case-engine -p store -p casebook
+      - run: cargo test --locked --lib -p session -p menu-worker
+
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
+      - run: npm audit --package-lock-only --audit-level=high
+        working-directory: ui

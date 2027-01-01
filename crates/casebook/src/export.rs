@@ -4,7 +4,7 @@
 //! unless the user turns them on, because device names are often personal.
 
 use crate::morning::Morning;
-use crate::{millis, num};
+use crate::{millis, num, place};
 
 pub struct Options<'a> {
     pub sample: bool,
@@ -103,7 +103,7 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
         line(String::new());
         for i in &m.intervals {
             for a in &i.activities {
-                line(format!("- {} to {}: {}, {}", i.from, i.to, cell(&a.name), a.active_percent.map_or("share not reported".into(), |p| format!("active {}% of the time", num(p)))));
+                line(format!("- {} to {}: {}, {}", i.from, i.to, cell(&a.activity.name), a.activity.active_percent.map_or("share not reported".into(), |p| format!("active {}% of the time", num(p)))));
             }
         }
     } else if activity > 0 {
@@ -115,7 +115,7 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
     if m.probes.is_empty() {
         line(m.menu.text.clone());
     } else {
-        line("| Time | After resume | Handler | Version | File type | Create | Initialize | Build menu | Total | Result |".into());
+        line("| Time | After resume | Handler | Version | Opened on | Create | Initialize | Build menu | Total | Result |".into());
         line("|---|---|---|---|---|---|---|---|---|---|".into());
         for p in &m.probes {
             let t = |v: Option<f64>| v.map_or("–".into(), millis);
@@ -123,7 +123,7 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
             let q = &p.probe;
             line(format!(
                 "| {} | {after} | {} | {} | {} | {} | {} | {} | {} | {} |",
-                p.time, cell(&q.handler_name), q.handler_version.as_deref().map_or("not stated".into(), cell), cell(&q.fixture),
+                p.time, cell(&q.handler_name), q.handler_version.as_deref().map_or("not stated".into(), cell), place(&q.fixture).map_or_else(|| cell(&q.fixture), str::to_owned),
                 t(q.activation_us), t(q.initialization_us), t(q.construction_us), t(p.total_us), p.outcome
             ));
         }

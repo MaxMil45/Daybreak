@@ -117,8 +117,36 @@ fn version_info(path: &Path) -> (Option<String>, Option<String>, Option<String>)
     }
 }
 
-/// Registry classes that apply to a file extension, with a plain name for each.
+/// The registry class Explorer hands a handler for a place that is not a file.
+pub fn place_class(target: &str) -> Option<&'static str> {
+    Some(match target {
+        "folder" => "Directory",
+        "drive" => "Drive",
+        "folder-background" => "Directory\\Background",
+        "desktop" => "DesktopBackground",
+        _ => return None,
+    })
+}
+/// True for the menu of an empty area, where nothing is selected.
+pub fn is_background(target: &str) -> bool {
+    matches!(target, "folder-background" | "desktop")
+}
+/// Explorer says that the menu of an empty area has no default entry (`CMF_NODEFAULT`).
+pub fn menu_flags(target: &str) -> u32 {
+    if is_background(target) { 0x20 } else { 0 }
+}
+
+/// Registry classes that apply to a file extension or a place, with a plain name for each.
 fn classes(extension: &str) -> Vec<(String, String)> {
+    if let Some(own) = place_class(extension) {
+        let list: &[(&str, &str)] = match extension {
+            "folder" => &[(own, "Folders"), ("Folder", "Folders and drives"), ("AllFilesystemObjects", "All files and folders")],
+            "drive" => &[(own, "Drives"), ("Folder", "Folders and drives")],
+            "desktop" => &[(own, "Desktop"), ("Directory\\Background", "Empty space in folders")],
+            _ => &[(own, "Empty space in folders")],
+        };
+        return list.iter().map(|(c, l)| ((*c).to_owned(), (*l).to_owned())).collect();
+    }
     let mut out = vec![
         ("*".to_owned(), "All files".to_owned()),
         ("AllFilesystemObjects".into(), "All files and folders".into()),
@@ -210,8 +238,18 @@ mod tests {
     }
 
     #[test]
+    fn places_use_their_own_registry_classes() {
+        let of = |t: &str| classes(t).into_iter().map(|c| c.0).collect::<Vec<_>>();
+        assert_eq!(of("folder"), ["Directory", "Folder", "AllFilesystemObjects"]);
+        assert_eq!(of("drive"), ["Drive", "Folder"]);
+        assert_eq!(of("folder-background"), ["Directory\\Background"]);
+        assert_eq!(of("desktop"), ["DesktopBackground", "Directory\\Background"]);
+        assert!(of(".txt").contains(&"*".to_owned()));
+    }
+
+    #[test]
     fn listing_is_well_formed_and_hides_paths() {
-        for ext in [".txt", ".pdf", ".png", ".zip"] {
+        for ext in [".txt", ".pdf", ".png", ".zip", "folder", "drive", "folder-background", "desktop"] {
             let all = list(ext);
             assert!(all.iter().take(CONTROLLED.len()).all(|h| h.controlled && h.unsupported.is_none()), "{ext}");
             let json = serde_json::to_string(&all).unwrap();

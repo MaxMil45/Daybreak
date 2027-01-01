@@ -1,6 +1,6 @@
 //! The morning report: two independent findings about one resume.
 
-use crate::{clock, conditions, date, describe, hours_text, millis, num, observation, outcome_text, total_us, Evidence};
+use crate::{clock, conditions, date, describe, hints, hours_text, millis, num, observation, outcome_text, place, total_us, Evidence};
 use case_engine::nights::{compare_night, Exclusion, Night, NightComparison, NightVerdict, PowerSource};
 use case_engine::pairs::differences;
 use serde::Serialize;
@@ -42,6 +42,14 @@ pub struct Finding {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ActivityView {
+    #[serde(flatten)]
+    pub activity: sleep_import::Activity,
+    /// What a person could look at next. Advice, not a finding.
+    pub check: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct IntervalView {
     pub from: String,
     pub to: String,
@@ -53,11 +61,13 @@ pub struct IntervalView {
     pub end_pct: Option<f64>,
     pub drop_pct: Option<f64>,
     pub drop_mwh: Option<f64>,
-    pub low_power_pct: Option<f64>,
+    /// Share of the time in the deepest idle state, as software and as the hardware saw it. Windows reports both.
+    pub sw_low_power_pct: Option<f64>,
+    pub hw_low_power_pct: Option<f64>,
     pub source: String,
     pub entry_reason: Option<String>,
     pub exit_reason: Option<String>,
-    pub activities: Vec<sleep_import::Activity>,
+    pub activities: Vec<ActivityView>,
     /// Minutes not covered by the report before this row.
     pub gap_before_min: i64,
 }
@@ -175,6 +185,7 @@ fn sleep_finding(n: &Night, c: &NightComparison) -> Finding {
     let endpoints = format!("Battery went from {}% to {}% in {}.", num(from), num(to), hours_text(n.duration_ms()));
     let range = c.min_pct_per_hour.zip(c.max_pct_per_hour).map(|(a, b)| format!("{} to {} pts/h", num(a), num(b))).unwrap_or_default();
     let (text, next) = match c.verdict {
+        _ if to > from => (format!("{endpoints} Windows reported a small rise, so there is no drain to look into."), "Nothing to test here. Batteries sometimes correct their own reading."),
         NightVerdict::AboveRange => (format!("{endpoints} That is faster than every similar night ({range})."), "Check another unplugged night with the same power settings."),
         NightVerdict::BelowRange => (format!("{endpoints} That is slower than every similar night ({range})."), "Nothing to test unless you changed something and want to confirm it."),
         NightVerdict::WithinRange => (format!("{endpoints} That is within the range of similar nights ({range})."), "Nothing to test here. Import again if a later morning surprises you."),
@@ -185,7 +196,7 @@ fn sleep_finding(n: &Night, c: &NightComparison) -> Finding {
         ),
     };
     let evidence = if c.verdict == NightVerdict::TooFewMatches { Evidence::NeedsAnotherTest } else { Evidence::Reported };
-    let value = if c.verdict == NightVerdict::BelowResolution { "No visible change".into() } else { format!("−{} pts", num(from - to)) };
+    let value = if c.verdict == NightVerdict::BelowResolution { "No visible change".into() } else { format!("{}{} pts", if to > from { "+" } else { "−" }, num((from - to).abs())) };
     Finding { evidence, value, text, bars, next_step: next.into() }
 }
 
@@ -213,7 +224,8 @@ fn menu_finding(probes: &[ProbeView]) -> Finding {
         Bar { label: format!("{} · fresh worker", p.time), text: describe(o), value, comparison }
     };
     let mut bars = vec![bar(first, false)];
-    let mut text = format!("{name} · classic {} menu test.", first.probe.fixture.trim_start_matches('.').to_uppercase());
+    let target = place(&first.probe.fixture).map_or_else(|| first.probe.fixture.trim_start_matches('.').to_uppercase(), str::to_lowercase);
+    let mut text = format!("{name} · classic {target} menu test.");
     if let Some(l) = later {
         bars.push(bar(l, true));
     } else {
@@ -239,6 +251,7 @@ fn menu_finding(probes: &[ProbeView]) -> Finding {
 
 fn headline(sleep: &NightComparison, menu: &Finding, probes: &[ProbeView]) -> (String, String) {
     let drain = match sleep.verdict {
+        _ if sleep.pct_per_hour.is_some_and(|r| r < 0.0) => "The reported battery level rose slightly.".into(),
         NightVerdict::AboveRange => {
             let ratio = sleep.pct_per_hour.zip(sleep.median_pct_per_hour).filter(|(_, m)| *m > 0.0).map(|(r, m)| r / m);
             match ratio {
@@ -298,11 +311,12 @@ pub fn build(night: &Night, nights: &[Night], probes: &[Probe]) -> Morning {
                 end_pct: i.end_pct,
                 drop_pct: i.start_pct.zip(i.end_pct).map(|(a, b)| a - b),
                 drop_mwh: i.drop_mwh,
-                low_power_pct: i.hw_low_power_pct.or(i.sw_low_power_pct),
+                sw_low_power_pct: i.sw_low_power_pct,
+                hw_low_power_pct: i.hw_low_power_pct,
                 source: i.source.clone(),
                 entry_reason: i.entry_reason.clone(),
                 exit_reason: i.exit_reason.clone(),
-                activities: i.activities.clone(),
+                activities: i.activities.iter().map(|a| ActivityView { check: hints::check(a), activity: a.clone() }).collect(),
                 gap_before_min: gap,
             }
         })

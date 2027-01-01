@@ -112,3 +112,30 @@ fn an_armed_test_does_not_survive_a_restart_and_newer_files_are_refused() {
     rusqlite::Connection::open(&path).unwrap().pragma_update(None, "user_version", 99).unwrap();
     assert!(matches!(Store::open(&path), Err(Error::NewerSchema(99))));
 }
+
+#[test]
+fn a_comparison_survives_when_short_nights_become_one() {
+    let mut s = Store::in_memory().unwrap();
+    let first = s.add_report(&report("A", "2026-03-09T22:00:00", 3), Some(NOW)).unwrap().latest_case.unwrap();
+    let second = s.add_report(&report("A", "2026-03-10T03:00:00", 4), Some(NOW)).unwrap().latest_case.unwrap();
+    assert_eq!(s.nights().unwrap().len(), 2);
+    for night in [first, second] {
+        let e = Experiment { id: 0, created_utc: NOW, kind: "night".into(), changed: "nothing".into(), note: "".into(), handler_id: None, handler_name: None, fixture: None, baseline_case: Some(night), state: "open".into(), reason: None };
+        s.add_experiment(&e).unwrap();
+    }
+    s.add_report(&report("A", "2026-03-09T22:00:00", 9), Some(NOW)).unwrap();
+    let nights = s.nights().unwrap();
+    assert_eq!((nights.len(), nights[0].hours()), (1, 9.0));
+    let pinned: Vec<_> = s.experiments().unwrap().iter().map(|e| e.baseline_case).collect();
+    assert_eq!(pinned, [Some(nights[0].id); 2]);
+}
+
+#[test]
+fn only_an_unreadable_file_counts_as_damaged() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.db");
+    std::fs::write(&path, [7u8; 8192]).unwrap();
+    assert!(Store::open(&path).err().unwrap().is_damaged());
+    assert!(!Store::open(dir.path()).err().unwrap().is_damaged());
+    assert!(!Error::NewerSchema(99).is_damaged());
+}

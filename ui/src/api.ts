@@ -10,10 +10,10 @@ export interface Capabilities {
 }
 export interface Bar { label: string; text: string; value: number; comparison: boolean }
 export interface Finding { evidence: Evidence; value: string; text: string; bars: Bar[]; next_step: string }
-export interface Activity { name: string; kind: string; active_percent: number | null; active_ms: number | null }
+export interface Activity { name: string; kind: string; active_percent: number | null; active_ms: number | null; check: string }
 export interface Interval {
   from: string; to: string; hours: number; length: string; state: string; on_ac: boolean | null; start_pct: number | null; end_pct: number | null
-  drop_pct: number | null; drop_mwh: number | null; low_power_pct: number | null; source: string; entry_reason: string | null; exit_reason: string | null
+  drop_pct: number | null; drop_mwh: number | null; sw_low_power_pct: number | null; hw_low_power_pct: number | null; source: string; entry_reason: string | null; exit_reason: string | null
   activities: Activity[]; gap_before_min: number
 }
 export interface Probe {
@@ -46,6 +46,7 @@ export interface Imported { nights_found: number; added: number; already_known: 
 export const api = {
   capabilities: () => invoke<Capabilities>('capabilities'),
   importReport: (bytes: Uint8Array) => invoke<Imported>('import_report', bytes),
+  captureReport: () => invoke<Imported | null>('capture_report'),
   morning: (workspace: Workspace, caseId: number | null) => invoke<Morning | null>('morning', { workspace, caseId }),
   history: (workspace: Workspace) => invoke<{ entries: Entry[]; loose: Probe[] }>('history', { workspace }),
   experiments: (workspace: Workspace) => invoke<Experiment[]>('experiments', { workspace }),

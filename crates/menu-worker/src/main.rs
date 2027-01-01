@@ -1,6 +1,7 @@
 //! One process, one handler, one measurement. Started and stopped only by the watchdog.
 #![cfg_attr(not(test), windows_subsystem = "console")]
 
+use menu_worker::discovery::{is_background, place_class};
 use menu_worker::protocol::{Event, Message, Phase, Request};
 use std::fs::File;
 use std::io::{BufRead, Write};
@@ -12,9 +13,12 @@ use windows::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HAND
 use windows::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX};
 use windows::Win32::System::LibraryLoader::SetDllDirectoryW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows::Win32::System::Registry::HKEY;
+use windows::Win32::System::Registry::{RegOpenKeyExW, HKEY, HKEY_CLASSES_ROOT, KEY_READ};
 use windows::Win32::System::Threading::GetCurrentProcess;
-use windows::Win32::UI::Shell::{AssocQueryKeyW, BHID_DataObject, IContextMenu, IShellExtInit, IShellItem, SHCreateItemFromParsingName, ASSOCF_INIT_DEFAULTTOSTAR, ASSOCKEY_CLASS};
+use windows::Win32::UI::Shell::{
+    AssocQueryKeyW, BHID_DataObject, Common::ITEMIDLIST, FOLDERID_Desktop, IContextMenu, IShellExtInit, IShellItem, SHCreateItemFromParsingName, SHGetIDListFromObject,
+    SHGetKnownFolderIDList, ASSOCF_INIT_DEFAULTTOSTAR, ASSOCKEY_CLASS,
+};
 use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, DestroyMenu, GetMenuItemCount};
 use windows_core::{w, Interface, GUID, HSTRING, PCWSTR};
 
@@ -73,7 +77,14 @@ fn timed<T>(channel: &mut Channel, phase: Phase, work: impl FnOnce() -> windows_
     }
 }
 
-fn setup(request: &Request) -> windows_core::Result<(GUID, IDataObject, Option<HKEY>)> {
+/// What a handler is told about the place that was right-clicked. Either a selection or, for empty space, the folder behind it.
+struct Target {
+    folder: Option<*const ITEMIDLIST>, // freed with the process
+    data: Option<IDataObject>,
+    key: Option<HKEY>,
+}
+
+fn setup(request: &Request) -> windows_core::Result<(GUID, Target)> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok()?;
         if request.controlled {
@@ -87,18 +98,31 @@ fn setup(request: &Request) -> windows_core::Result<(GUID, IDataObject, Option<H
             ActivateActCtx(Some(handle), &mut cookie)?;
         }
         let clsid = GUID::try_from(request.clsid.trim_matches(['{', '}']))?;
+        // Explorer passes the class key. Some handlers accept none, so a missing key is not fatal.
+        let key = match place_class(&request.extension) {
+            Some(class) => {
+                let mut key = HKEY::default();
+                RegOpenKeyExW(HKEY_CLASSES_ROOT, &HSTRING::from(class), None, KEY_READ, &mut key).ok().ok().map(|_| key)
+            }
+            None => AssocQueryKeyW(ASSOCF_INIT_DEFAULTTOSTAR, ASSOCKEY_CLASS, &HSTRING::from(&request.extension), PCWSTR::null()).ok(),
+        };
+        if request.extension == "desktop" {
+            let folder = SHGetKnownFolderIDList(&FOLDERID_Desktop, 0, None)?;
+            return Ok((clsid, Target { folder: Some(folder), data: None, key }));
+        }
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(&request.file), None::<&IBindCtx>)?;
+        if is_background(&request.extension) {
+            return Ok((clsid, Target { folder: Some(SHGetIDListFromObject(&item)?), data: None, key }));
+        }
         let data: IDataObject = item.BindToHandler(None::<&IBindCtx>, &BHID_DataObject)?;
-        // Explorer passes the file class key. Some handlers accept none, so a missing key is not fatal.
-        let key = AssocQueryKeyW(ASSOCF_INIT_DEFAULTTOSTAR, ASSOCKEY_CLASS, &HSTRING::from(&request.extension), PCWSTR::null()).ok();
-        Ok((clsid, data, key))
+        Ok((clsid, Target { folder: None, data: Some(data), key }))
     }
 }
 
 fn measure(channel: &mut Channel, request: &Request) -> Result<(), ()> {
-    let (clsid, data, key) = timed(channel, Phase::Setup, || setup(request))?;
+    let (clsid, target) = timed(channel, Phase::Setup, || setup(request))?;
     let init: IShellExtInit = timed(channel, Phase::Activation, || unsafe { CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER) })?;
-    timed(channel, Phase::Initialization, || unsafe { init.Initialize(None, &data, key) })?;
+    timed(channel, Phase::Initialization, || unsafe { init.Initialize(target.folder, target.data.as_ref(), target.key) })?;
     let (menu, built) = unsafe {
         let menu = CreatePopupMenu().map_err(|e| channel.send(Event::Failed { phase: Phase::MenuConstruction, hresult: e.code().0 }))?;
         let built = timed(channel, Phase::MenuConstruction, || {

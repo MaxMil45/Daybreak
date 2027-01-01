@@ -35,6 +35,7 @@ pub struct Request {
     /// True for the bundled test handler, which is activated from a manifest beside the worker.
     pub controlled: bool,
     pub file: String,
+    /// A file extension, or one of the places in `discovery::place_class`.
     pub extension: String,
     pub flags: u32,
 }

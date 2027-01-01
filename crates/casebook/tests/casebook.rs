@@ -110,8 +110,8 @@ fn a_test_is_linked_by_time_and_never_to_two_nights() {
 #[test]
 fn export_removes_seeded_identities() {
     let mut m = latest();
-    m.intervals[0].activities[0].name = "C:\\Users\\Alice Example\\secret\\sync.exe".into();
-    m.intervals[1].activities[0].name = "ALICE EXAMPLE's headphones | <script>".into();
+    m.intervals[0].activities[0].activity.name = "C:\\Users\\Alice Example\\secret\\sync.exe".into();
+    m.intervals[1].activities[0].activity.name = "ALICE EXAMPLE's headphones | <script>".into();
     m.intervals[0].entry_reason = Some("DESKTOP-A1B2C3 asked".into());
     m.probes[0].probe.handler_name = "Tool on desktop-a1b2c3".into();
     m.probes[1].probe.handler_name = "D:\\Work\\Alice Example\\menu.dll".into();
@@ -141,12 +141,11 @@ fn numbers_are_short_and_signed_correctly() {
 #[test]
 fn export_escapes_markdown_and_ignores_short_private_words() {
     let mut m = latest();
-    // `#` is treated as a device-path separator by `clean_name`, so it becomes " device ".
-    m.intervals[0].activities[0].name = "Mod|A `b` *c* _d_ [e] #f !g <h> &i".into();
+    m.intervals[0].activities[0].activity.name = "Mod|A `b` *c* _d_ [e] #f !g <h> &i".into();
     let words = ["in".to_owned(), "a".to_owned(), "".to_owned()];
     let text = export::markdown(&m, &export::Options { sample: true, activity_names: true, private_words: &words });
     assert!(!text.contains("[removed]"));
-    assert!(text.contains(r"Mod\|A \`b\` \*c\* \_d\_ \[e\]  device f \!g &lt;h&gt; &amp;i"), "{text}");
+    assert!(text.contains(r"Mod\|A \`b\` \*c\* \_d\_ \[e\] \#f \!g &lt;h&gt; &amp;i"), "{text}");
 }
 
 #[test]
@@ -155,4 +154,36 @@ fn non_sample_export_omits_sample_banner_and_keeps_cohort_summary() {
     assert!(!text.contains("**Sample data.**"));
     assert!(text.contains("Median drain: 0.5 percentage points per hour."));
     assert!(text.contains("within 30 days"));
+}
+
+#[test]
+fn a_small_rise_is_shown_as_a_rise() {
+    let nights = sample::store().unwrap().nights().unwrap();
+    let mut night = nights[0].clone();
+    night.end_pct = night.start_pct.map(|p| p + 0.4);
+    let m = morning::build(&night, &nights, &[]);
+    assert_eq!(m.sleep.value, "+0.4 pts");
+    assert!(m.sleep.text.contains("small rise") && !m.sleep.text.contains("slower"), "{}", m.sleep.text);
+    assert!(m.summary.starts_with("The reported battery level rose slightly."), "{}", m.summary);
+}
+
+#[test]
+fn low_power_shares_are_not_mixed_and_long_activity_gets_advice() {
+    let mut nights = sample::store().unwrap().nights().unwrap();
+    (nights[0].intervals[0].sw_low_power_pct, nights[0].intervals[0].hw_low_power_pct) = (Some(90.0), None);
+    let m = morning::build(&nights[0], &nights, &[]);
+    assert_eq!((m.intervals[0].sw_low_power_pct, m.intervals[0].hw_low_power_pct), (Some(90.0), None));
+    let long: Vec<_> = m.intervals.iter().flat_map(|i| &i.activities).filter(|a| a.activity.active_percent.is_some_and(|p| p >= 5.0)).collect();
+    assert!(!long.is_empty() && long.iter().all(|a| a.check.contains("driver") || a.check.contains("program")), "{long:?}");
+}
+
+#[test]
+fn a_menu_test_on_a_place_names_the_place() {
+    let store = sample::store().unwrap();
+    let (nights, mut probes) = (store.nights().unwrap(), store.probes().unwrap());
+    probes.iter_mut().for_each(|p| p.fixture = "folder-background".into());
+    let m = morning::build(&nights[0], &nights, &probes);
+    assert!(m.menu.text.contains("classic empty space in a folder menu test"), "{}", m.menu.text);
+    let text = export::markdown(&m, &export::Options { sample: true, activity_names: false, private_words: &[] });
+    assert!(text.contains("| Empty space in a folder |") && !text.contains("folder-background"));
 }

@@ -16,6 +16,9 @@ pub const NAMESPACE: &str = "http://schemas.microsoft.com/sleepstudy/2012";
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_NODES: u32 = 2_000_000;
 const MAX_INTERVALS: usize = 20_000;
+const MAX_ACTIVITIES: usize = 50;
+/// Overlaps up to this long are rounding, not two descriptions of the same time.
+const ROUNDING_MS: i64 = 1_000;
 const TICKS_PER_MS: f64 = 10_000.0;
 const LONGEST_MS: i64 = 60 * 86_400_000;
 
@@ -207,6 +210,12 @@ fn state_of(kind: &str, element: &str) -> State {
     }
 }
 
+/// Device interface paths use `#` where instance ids use `\`. An ordinary name such as "C# tool" does not count.
+fn hash_path(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    text.contains('#') && (["VID_", "VEN_", "DEV_", "#{"].iter().any(|m| upper.contains(m)) || (text.matches('#').count() > 1 && !text.contains(' ')))
+}
+
 /// Readable text without control characters or the parts of a device path that can hold a serial number.
 pub fn clean_name(raw: &str) -> String {
     let text = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
@@ -216,7 +225,7 @@ pub fn clean_name(raw: &str) -> String {
     if drive_path || text.to_ascii_lowercase().starts_with("\\device\\harddisk") {
         // A program path can contain a user name: keep the file name only.
         text = text.rsplit('\\').next().unwrap_or_default().to_owned();
-    } else if text.contains('\\') || text.contains('#') {
+    } else if text.contains('\\') || hash_path(&text) {
         let parts: Vec<&str> = text.split(['\\', '#']).filter(|p| !matches!(*p, "" | "?" | "." | "??")).collect();
         text = match parts.as_slice() {
             [bus, device, ..] => format!("{bus} device {device}"),
@@ -232,7 +241,6 @@ fn activities(node: Node) -> Vec<Activity> {
     let mut found: Vec<Activity> = node
         .descendants()
         .filter(|n| n.tag_name().name() == "TopBlocker")
-        .take(50)
         .map(|n| Activity {
             name: clean_name(attr(n, "Name").unwrap_or("Unnamed")),
             kind: clean_name(attr(n, "Type").unwrap_or("Not stated")),
@@ -240,7 +248,9 @@ fn activities(node: Node) -> Vec<Activity> {
             active_ms: number(n, "ActiveTime").filter(|t| *t >= 0.0).map(|t| (t / TICKS_PER_MS) as i64),
         })
         .collect();
-    found.sort_by(|a, b| b.active_percent.unwrap_or(-1.0).total_cmp(&a.active_percent.unwrap_or(-1.0)));
+    found.sort_by(|a, b| b.active_percent.unwrap_or(-1.0).total_cmp(&a.active_percent.unwrap_or(-1.0)).then(b.active_ms.cmp(&a.active_ms)));
+    // Limit after sorting, so the most active items are the ones kept.
+    found.truncate(MAX_ACTIVITIES);
     found
 }
 
@@ -275,6 +285,7 @@ fn read_interval(node: Node, report_offset: Option<i32>, relative: bool) -> Opti
         return None;
     }
 
+    // Windows' transform shows battery values only when this is exactly 0, so -1 hides them as well.
     let battery_changed = number(node, "BatteryCountChanged").is_some_and(|v| v != 0.0);
     let on_ac = flag(node, "Ac");
     let full_entry = number(node, "EntryFullCapacity").or_else(|| number(node, "FullChargeCapacity"));
@@ -352,14 +363,29 @@ fn remove_overlaps(mut all: Vec<Interval>) -> (Vec<Interval>, usize) {
             .take_while(|(_, k)| k.end_utc > item.start_utc)
             .map(|(key, k)| (*key, k.end_utc.min(item.end_utc) - k.start_utc.max(item.start_utc)))
             .collect();
-        if hits.iter().map(|h| h.1).sum::<i64>() <= 1_000 {
+        if hits.iter().map(|h| h.1).sum::<i64>() <= ROUNDING_MS {
             let mut item = item;
-            // Rounding can leave a sub-second overlap; trim against neighbors so rows never collide or overwrite a higher-ranked one.
-            if let Some((_, before)) = kept.range(..=item.start_utc).next_back() {
-                item.start_utc = item.start_utc.max(before.end_utc);
-            }
-            if let Some((_, after)) = kept.range(item.start_utc..).next() {
-                item.end_utc = item.end_utc.min(after.start_utc);
+            let (from, to) = (item.start_utc, item.end_utc);
+            for (key, _) in hits {
+                let (start, end) = (kept[&key].start_utc, kept[&key].end_utc);
+                if start > from && end < to {
+                    // A momentary row inside a long one. Cutting the long row here would keep its whole battery
+                    // drop over part of its time, so the momentary row gives way instead.
+                    if let Some(inner) = kept.remove(&key) {
+                        dropped += 1;
+                        if item.activities.is_empty() {
+                            item.activities = inner.activities;
+                        }
+                    }
+                    continue;
+                }
+                // Rounding at an edge: trim it, so rows never collide or overwrite a higher-ranked one.
+                if start <= from {
+                    item.start_utc = item.start_utc.max(end);
+                }
+                if end >= to {
+                    item.end_utc = item.end_utc.min(start);
+                }
             }
             if item.start_utc < item.end_utc {
                 kept.insert(item.start_utc, item);

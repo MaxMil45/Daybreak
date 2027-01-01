@@ -1,4 +1,4 @@
-import { api, type Bar, type Evidence, type Finding, type Handler, type Morning, type Probe } from './api'
+import { api, type Bar, type Evidence, type Finding, type Handler, type Imported, type Morning, type Probe } from './api'
 import { button, h, modal, svg, table } from './dom'
 import { app, attempt, state } from './state'
 
@@ -47,9 +47,12 @@ export function sinceResume(p: Probe) {
 const conditions = (p: Probe) => [p.on_ac === null ? 'power not known' : p.on_ac ? 'plugged in' : 'on battery', p.network ?? 'network not known'].join(', ')
 export const day = (p: Probe) => new Date(p.started_utc + p.offset_min * 60000).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
 
+/** What was right-clicked: a file type as it is, a place by its name. */
+export const target = (fixture: string) => (fixture.startsWith('.') ? fixture : (state.caps.file_types.find(([id]) => id === fixture)?.[1] ?? fixture))
+
 export function probeTable(caption: string, probes: Probe[], extraHead = '', extra?: (p: Probe) => Node) {
-  return table(caption, ['When', 'Handler', 'File', 'Create', 'Initialize', 'Build menu', 'Total', 'Result', 'Conditions', ...(extra ? [extraHead] : [])],
-    probes.map((p) => [`${day(p)} ${p.time}`, `${p.handler_name}${p.handler_version ? ` ${p.handler_version}` : ''}`, p.fixture, ms(p.activation_us), ms(p.initialization_us), ms(p.construction_us),
+  return table(caption, ['When', 'Handler', 'Opened on', 'Create', 'Initialize', 'Build menu', 'Total', 'Result', 'Conditions', ...(extra ? [extraHead] : [])],
+    probes.map((p) => [`${day(p)} ${p.time}`, `${p.handler_name}${p.handler_version ? ` ${p.handler_version}` : ''}`, target(p.fixture), ms(p.activation_us), ms(p.initialization_us), ms(p.construction_us),
       ms(p.total_us), p.outcome, `${sinceResume(p)}; ${conditions(p)}`, ...(extra ? [extra(p)] : [])]), true)
 }
 
@@ -62,6 +65,32 @@ export const MENU_LIMITS = [
   'Times of separate handlers are never added together.',
 ]
 
+async function showImported(r: Imported) {
+  const plural = (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`
+  const parts = [
+    r.added ? `Added ${plural(r.added)}.` : r.nights_found ? 'No new nights in this report.' : 'This report has no sleep of 10 minutes or more.',
+    r.already_known ? `${plural(r.already_known)} already stored.` : '',
+    r.too_old ? `${plural(r.too_old)} older than your storage limit.` : '',
+    ...r.warnings,
+  ]
+  app.say(parts.filter(Boolean).join(' '), false, r.warnings.length > 0)
+  if (r.latest_case !== null) await app.go('morning', { workspace: 'real', caseId: r.latest_case })
+}
+
+let capturing = false
+/** Has Windows make the report. Only Windows' own tool gets administrator rights. */
+export async function captureReport() {
+  if (capturing) return app.say('Windows is already making a report.')
+  capturing = true
+  app.say('Windows will ask for permission, then make the report. This can take a minute.', false, true)
+  const r = await attempt(api.captureReport)
+  capturing = false
+  if (r === null) app.say('You did not give permission, so no report was made.')
+  else if (r) await showImported(r)
+}
+/** Nothing where Windows cannot make a useful report. */
+export const captureButton = (kind = 'plain') => (state.caps.modern_standby === false ? null : button('Get report from Windows', captureReport, kind))
+
 export async function pickReport() {
   const input = h('input', { type: 'file', accept: '.xml,text/xml' })
   input.addEventListener('change', async () => {
@@ -69,16 +98,7 @@ export async function pickReport() {
     if (!file) return
     if (file.size > 32 * 1024 * 1024) return app.say('This file is larger than 32 MB, so it was not read.', true)
     const r = await attempt(async () => api.importReport(new Uint8Array(await file.arrayBuffer())))
-    if (!r) return
-    const plural = (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`
-    const parts = [
-      r.added ? `Added ${plural(r.added)}.` : r.nights_found ? 'No new nights in this report.' : 'This report has no sleep of 10 minutes or more.',
-      r.already_known ? `${plural(r.already_known)} already stored.` : '',
-      r.too_old ? `${plural(r.too_old)} older than your storage limit.` : '',
-      ...r.warnings,
-    ]
-    app.say(parts.filter(Boolean).join(' '))
-    if (r.latest_case !== null) await app.go('morning', { workspace: 'real', caseId: r.latest_case })
+    if (r) await showImported(r)
   })
   input.click()
 }
@@ -100,14 +120,14 @@ export async function exportCase(m: Pick<Morning, 'case_id'>) {
   if (answer === 'save' && (await attempt(() => api.saveExport(workspace, m.case_id, names.checked)))) app.say('Report saved.')
 }
 
-/** File type, handler and consent. `value()` is null until the choice can be run. */
+/** What to right-click, handler and consent. `value()` is null until the choice can be run. */
 export function handlerPicker(onchange: (h: Handler | null) => void) {
   let handlers: Handler[] = []
   const consentBox = h('input', { type: 'checkbox' })
   const consent = h('label', { class: 'check warn' }, consentBox, h('span', null,
     'Run this handler on my PC. It is code from another program. It can use the network or change files while Windows builds a menu. A separate process limits hangs and crashes, but it is not a security barrier.'))
   const about = h('div', { class: 'about' })
-  const types = h('select', { id: 'file-type' }, state.caps.file_types.map(([e, n]) => h('option', { value: e }, `${n} (${e})`)))
+  const types = h('select', { id: 'file-type' }, state.caps.file_types.map(([e, n]) => h('option', { value: e }, e.startsWith('.') ? `${n} (${e})` : n)))
   const list = h('select', { id: 'handler' })
   const skipped = h('div')
   types.value = state.extension
@@ -139,7 +159,7 @@ export function handlerPicker(onchange: (h: Handler | null) => void) {
   const ready = load()
   return {
     ready,
-    element: h('div', { class: 'picker' }, h('div', { class: 'fields' }, h('label', { for: 'file-type' }, 'File type', types), h('label', { for: 'handler' }, 'Handler', list)), about, consent, skipped),
+    element: h('div', { class: 'picker' }, h('div', { class: 'fields' }, h('label', { for: 'file-type' }, 'Right-click on', types), h('label', { for: 'handler' }, 'Handler', list)), about, consent, skipped),
     value: () => {
       const c = current()
       return c && (c.controlled || consentBox.checked) ? { handler_id: c.id, extension: types.value, consent: c.controlled ? null : c.id } : null
