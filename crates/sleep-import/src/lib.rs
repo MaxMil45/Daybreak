@@ -220,14 +220,16 @@ fn hash_path(text: &str) -> bool {
 pub fn clean_name(raw: &str) -> String {
     let text = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
     let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let unc = text.starts_with("\\\\") && !text.starts_with("\\\\?\\") && !text.starts_with("\\\\.\\");
     let device_drive = text.strip_prefix("\\\\?\\").or_else(|| text.strip_prefix("\\??\\")).unwrap_or(&text);
+    // Windows also writes \\server\share as \\?\UNC\server\share.
+    let long_unc = device_drive.len() < text.len() && device_drive.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("UNC\\"));
+    let unc = long_unc || (text.starts_with("\\\\") && !text.starts_with("\\\\?\\") && !text.starts_with("\\\\.\\"));
     let bytes = device_drive.as_bytes();
     let drive_path = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/');
     if unc {
         // A UNC path (\\server\share\...) can leak a host or share name: keep only a trailing file name.
-        let parts: Vec<&str> = text.trim_start_matches('\\').split(['\\', '/']).filter(|p| !p.is_empty()).collect();
-        text = if parts.len() >= 3 { (*parts.last().unwrap()).to_owned() } else { "Network share".into() };
+        let parts: Vec<&str> = if long_unc { &device_drive[4..] } else { &text }.split(['\\', '/']).filter(|p| !p.is_empty()).collect();
+        text = if parts.len() >= 3 && !text.ends_with(['\\', '/']) { (*parts.last().unwrap()).to_owned() } else { "Network share".into() };
     } else if drive_path || text.to_ascii_lowercase().starts_with("\\device\\harddisk") {
         // A program path can contain a user name: keep the file name only.
         text = device_drive.rsplit(['\\', '/']).next().unwrap_or_default().to_owned();

@@ -262,6 +262,9 @@ fn strips_forward_slash_extended_and_unc_paths_without_breaking_labels() {
     assert_eq!(clean_name(r"\\fileserver\users\alice\sync.exe"), "sync.exe");
     assert_eq!(clean_name(r"\\fileserver\share"), "Network share");
     assert_eq!(clean_name(r"\\fileserver\share\"), "Network share");
+    assert_eq!(clean_name(r"\\fileserver\users\alice\"), "Network share");
+    assert_eq!(clean_name(r"\\?\UNC\fileserver\users\alice\sync.exe"), "sync.exe");
+    assert_eq!(clean_name(r"\??\unc\fileserver\share"), "Network share");
     assert_eq!(clean_name("C:/Users/Alice/"), "Unnamed");
     assert_eq!(clean_name("Audio/Video"), "Audio/Video");
 }
