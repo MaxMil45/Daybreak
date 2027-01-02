@@ -200,3 +200,36 @@ fn import_prefers_main_sleep_over_short_nap_including_reimport_and_merges() {
     let shorts = s4.add_report(&multi_report("A", &[("2026-03-10T10:00:00", 15), ("2026-03-10T13:00:00", 25)]), Some(NOW)).unwrap();
     assert_eq!(shorts.latest_case, Some(s4.nights().unwrap()[0].id));
 }
+
+#[test]
+fn nights_loads_empty_and_multi_interval_data_in_order() {
+    let empty = Store::in_memory().unwrap();
+    assert!(empty.nights().unwrap().is_empty());
+
+    let mut s = Store::in_memory().unwrap();
+    let xml = format!(
+        r#"<SleepStudy xmlns="{}"><SystemInformation><ComputerName>A</ComputerName><OSBuild>26300.1</OSBuild></SystemInformation><ScenarioInstances>
+<OsStateInstance Type="Sleep" TimeStamp="2026-03-08T23:00:00Z" LocalTimestamp="2026-03-08T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="50000" EntryFullCapacity="60000" ExitRemainingCapacity="49000" ExitFullCapacity="60000"><TopBlockers>
+  <TopBlocker Name="First" Type="Device" SegmentActiveTimePercent="5" ActiveTime="100000000"/>
+  <TopBlocker Name="Second" Type="Activator" SegmentActiveTimePercent="2" ActiveTime="50000000"/>
+</TopBlockers></OsStateInstance>
+<OsStateInstance Type="Sleep" TimeStamp="2026-03-09T03:00:00Z" LocalTimestamp="2026-03-09T03:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="49000" EntryFullCapacity="60000" ExitRemainingCapacity="48000" ExitFullCapacity="60000"/>
+<OsStateInstance Type="Sleep" TimeStamp="2026-03-09T23:00:00Z" LocalTimestamp="2026-03-09T23:00:00" Duration="144000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="47000" ExitFullCapacity="60000"><TopBlockers>
+  <TopBlocker Name="Latest" Type="Device" SegmentActiveTimePercent="8" ActiveTime="200000000"/>
+</TopBlockers></OsStateInstance>
+</ScenarioInstances></SleepStudy>"#,
+        sleep_import::NAMESPACE
+    );
+    s.add_report(&parse(xml.as_bytes()).unwrap(), Some(NOW)).unwrap();
+    let nights = s.nights().unwrap();
+    assert_eq!(nights.len(), 2);
+    // Newest night first; intervals oldest first; activities in saved order.
+    assert!(nights[0].resume_utc > nights[1].resume_utc);
+    assert_eq!(nights[0].intervals.len(), 1);
+    assert_eq!(nights[0].intervals[0].activities[0].name, "Latest");
+    assert_eq!(nights[1].intervals.len(), 2);
+    assert!(nights[1].intervals[0].start_utc < nights[1].intervals[1].start_utc);
+    let act_names: Vec<&str> = nights[1].intervals[0].activities.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(act_names, ["First", "Second"]);
+    assert!(nights[1].intervals[1].activities.is_empty());
+}

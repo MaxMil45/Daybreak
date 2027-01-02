@@ -155,6 +155,49 @@ fn export_escapes_markdown_and_ignores_short_private_words() {
 }
 
 #[test]
+fn export_redacts_private_words_containing_markdown_chars_and_includes_low_power_columns() {
+    let mut m = latest();
+    m.os_build = Some("build_alice_pc".into());
+    m.intervals[0].sw_low_power_pct = Some(96.5);
+    m.intervals[0].hw_low_power_pct = None;
+    m.intervals[0].activities[0].activity.name = "Tool_by_alice_smith".into();
+    m.probes[0].probe.handler_name = "Helper_bob_jones".into();
+    let words = ["alice".to_owned(), "alice_smith".to_owned(), "alice_pc".to_owned(), "bob_jones".to_owned()];
+    let text = export::markdown(&m, &export::Options { sample: false, activity_names: true, private_words: &words });
+    let lower = text.to_lowercase();
+    for secret in ["alice", "bob_jones", "bob\\_jones"] {
+        assert!(!lower.contains(secret), "{secret} leaked:\n{text}");
+    }
+    assert!(text.contains(r"Tool\_by\_\[removed\]"), "{text}");
+    assert!(text.contains("| From | To | State | Battery start | Battery end | Energy used | Low power (SW) | Low power (HW) |"), "{text}");
+    assert!(text.contains("| 96.5% | not reported |"), "{text}");
+}
+
+#[test]
+fn night_retest_notes_when_windows_build_changed() {
+    let mut s = Store::in_memory().unwrap();
+    let build_xml = |pc: &str, build: &str, start: &str| {
+        format!(
+            r#"<SleepStudy xmlns="{}"><SystemInformation><ComputerName>{pc}</ComputerName><OSBuild>{build}</OSBuild></SystemInformation><ScenarioInstances>
+<OsStateInstance Type="Sleep" TimeStamp="{start}Z" LocalTimestamp="{start}" Duration="288000000000" Ac="0" BatteryCountChanged="0" EntryRemainingCapacity="48000" EntryFullCapacity="60000" ExitRemainingCapacity="45000" ExitFullCapacity="60000"/>
+</ScenarioInstances></SleepStudy>"#,
+            sleep_import::NAMESPACE
+        )
+    };
+    let n1 = s.add_report(&sleep_import::parse(build_xml("A", "26200.1", "2026-03-01T23:00:00").as_bytes()).unwrap(), None).unwrap().latest_case.unwrap();
+    s.add_report(&sleep_import::parse(build_xml("A", "26200.1", "2026-03-02T23:00:00").as_bytes()).unwrap(), None).unwrap();
+    s.add_report(&sleep_import::parse(build_xml("A", "26300.5", "2026-03-03T23:00:00").as_bytes()).unwrap(), None).unwrap();
+    s.add_experiment(&Experiment {
+        id: 0, created_utc: 0, kind: "night".into(), changed: "windows_update".into(), note: String::new(),
+        handler_id: None, handler_name: None, fixture: None, baseline_case: Some(n1), state: "open".into(), reason: None,
+    }).unwrap();
+    let view = retest::list(&s, 0).unwrap();
+    let texts: Vec<&str> = view[0].nights.iter().map(|n| n.text.as_str()).collect();
+    assert!(texts.iter().any(|t| t.contains("Windows build changed (26200.1 → 26300.5)")), "{texts:?}");
+    assert!(texts.iter().any(|t| !t.contains("Windows build changed")), "{texts:?}");
+}
+
+#[test]
 fn non_sample_export_omits_sample_banner_and_keeps_cohort_summary() {
     let text = export::markdown(&latest(), &export::Options { sample: false, activity_names: false, private_words: &[] });
     assert!(!text.contains("**Sample data.**"));

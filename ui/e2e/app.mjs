@@ -266,8 +266,13 @@ try {
     await main().locator('figure.trend').waitFor()
     await see('Short sleep', main().locator('.entry').first())
     assert.equal(await main().locator('.entry').count(), 8)
+    await see('Showing 8 of 8 nights.')
+    // Each History Compare checkbox must have a distinct accessible name for screen readers.
+    const compareLabels = await main().locator('.entry input[type=checkbox]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+    assert.equal(new Set(compareLabels).size, compareLabels.length, `duplicate checkbox labels: ${compareLabels}`)
     await page.locator('#filter').selectOption('long')
     assert.equal(await main().locator('.entry').count(), 7)
+    await see('Showing 7 of 8 nights.')
     await page.locator('#filter').selectOption('')
     assert.equal(await main().locator('.entry').count(), 8)
     const cdp = await page.context().newCDPSession(page)

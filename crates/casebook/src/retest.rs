@@ -202,10 +202,15 @@ pub fn list(store: &Store, offset_min: i32) -> Result<Vec<ExperimentView>> {
                     .map(|n| {
                         let c = compare_night(n, std::slice::from_ref(base));
                         let comparable = c.matches.len() == 1 && c.pct_per_hour.is_some();
+                        let build_note = match (&base.os_build, &n.os_build) {
+                            (Some(a), Some(b)) if a != b => format!(" · Windows build changed ({a} → {b})"),
+                            (None, Some(_)) | (Some(_), None) => " · Windows build not reported on both nights".into(),
+                            _ => String::new(),
+                        };
                         let text = if comparable {
-                            format!("{} pts/h, compared with {} on the first night", crate::num(c.pct_per_hour.unwrap_or_default()), crate::num(base.pct_per_hour().unwrap_or_default()))
+                            format!("{} pts/h, compared with {} on the first night{build_note}", crate::num(c.pct_per_hour.unwrap_or_default()), crate::num(base.pct_per_hour().unwrap_or_default()))
                         } else {
-                            "Not comparable: power, sleep mode, length or date differ, or a battery level is missing".into()
+                            format!("Not comparable: power, sleep mode, length or date differ, or a battery level is missing{build_note}")
                         };
                         NightCheck { case_id: n.id, date: crate::date(n.resume_utc, n.offset_min), text, comparable }
                     })

@@ -173,17 +173,21 @@ export async function menu(): Promise<Node[]> {
   else if (menuBlocked()) test = h('p', { class: 'note' }, menuBlocked())
   else {
     const holder = h('div', { class: 'actions' })
+    let busy = false
+    const syncRun = () => { run.disabled = busy || picker?.value() === null }
     const run = button('Run test', async () => {
       const choice = picker.value()
-      if (!choice) return
+      if (!choice || busy) return
+      busy = true
       const p = await runWith(holder, run, choice)
-      if (!p) return
+      busy = false
+      if (!p) { syncRun(); return }
       await redrawAndFocus('run')
       app.say(p.outcome)
     }, 'primary', { id: 'run' })
-    const picker = handlerPicker(() => { run.disabled = picker?.value() === null })
+    const picker = handlerPicker(syncRun)
     await picker.ready
-    run.disabled = picker.value() === null
+    syncRun()
     test = h('div', null, picker.element, h('div', { class: 'actions' }, run), holder)
   }
 
@@ -380,26 +384,29 @@ export async function history(): Promise<Node[]> {
       ['Menu test', r.a.menu.value, r.b.menu.value], ['Windows build', r.a.os_build ?? 'Not reported', r.b.os_build ?? 'Not reported']], true)))
   }, 'plain', { disabled: true })
   const entry = (e: Entry) => {
-    const box = h('input', { type: 'checkbox' })
+    const label = `${e.date}, ${e.window}`
+    const box = h('input', { type: 'checkbox', 'aria-label': `Compare ${label}` })
     box.addEventListener('change', () => { box.checked ? chosen.add(e.case_id) : chosen.delete(e.case_id); compare.disabled = chosen.size !== 2 })
     return h('article', { class: 'entry' },
       h('div', { class: 'row' }, h('h3', null, e.date), h('span', null, e.tags.map((t) => h('span', { class: 'tag plain-tag' }, TAGS[t])))),
       h('p', null, `${e.window} · ${e.length} · ${e.power}${e.drop ? ` · ${e.drop}` : ''}${e.rate === null ? '' : ` · ${num(e.rate, 2)} pts/h`}`),
       e.probes.length ? h('p', null, `${e.probes.length} menu ${e.probes.length === 1 ? 'test' : 'tests'} after waking`) : null,
-      h('div', { class: 'actions' }, button('Open', () => app.go('morning', { caseId: e.case_id }), 'plain', { 'aria-label': `Open ${e.date}` }), button('Export', () => exportCase(e), 'plain', { 'aria-label': `Export ${e.date}` }),
+      h('div', { class: 'actions' }, button('Open', () => app.go('morning', { caseId: e.case_id }), 'plain', { 'aria-label': `Open ${label}` }), button('Export', () => exportCase(e), 'plain', { 'aria-label': `Export ${label}` }),
         isSample ? null : button('Delete', async () => {
           const extra = e.probes.length ? ` and its ${e.probes.length} menu ${e.probes.length === 1 ? 'test' : 'tests'}` : ''
           if (!(await confirmDelete('Delete this night?', `This removes ${e.date}${extra} from this PC.`))) return
           await attempt(() => api.deleteCase(e.case_id))
           await app.go('history', { caseId: null })
           app.say('Night deleted.')
-        }, 'plain', { 'aria-label': `Delete ${e.date}` }), h('label', { class: 'check inline' }, box, 'Compare')))
+        }, 'plain', { 'aria-label': `Delete ${label}` }), h('label', { class: 'check inline' }, box, 'Compare')))
   }
   const holder = h('div', { class: 'stack' })
+  const count = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' })
   const show = () => {
     chosen.clear()
     compare.disabled = true
     const some = entries.filter((e) => !filter || (filter === 'long' ? !e.tags.includes('short_sleep') : e.tags.includes(filter)))
+    count.textContent = entries.length ? `Showing ${some.length} of ${entries.length} ${entries.length === 1 ? 'night' : 'nights'}.` : ''
     holder.replaceChildren(...(some.length ? some.map(entry) : [h('p', null, entries.length ? 'No nights match this filter.' : 'No nights are stored yet.')]))
   }
   const filters = h('select', { id: 'filter' }, h('option', { value: '' }, 'All nights'), h('option', { value: 'long' }, '3 hours or longer'), Object.entries(TAGS).map(([v, l]) => h('option', { value: v }, l)))
@@ -421,7 +428,7 @@ export async function history(): Promise<Node[]> {
     heading('History', isSample ? 'Sample nights. They are made up and cannot be changed.' : 'Everything Daybreak has stored, on this PC only.'),
     h('section', { class: 'body' },
       drainChart(trend, trend_other_pcs),
-      h('div', { class: 'fields' }, h('label', { for: 'filter' }, 'Show', filters)), holder, h('div', { class: 'actions' }, compare, isSample ? null : [captureButton(), button('Import sleep report', pickReport)]), outcome,
+      h('div', { class: 'fields' }, h('label', { for: 'filter' }, 'Show', filters)), count, holder, h('div', { class: 'actions' }, compare, isSample ? null : [captureButton(), button('Import sleep report', pickReport)]), outcome,
       loose.length ? [h('h2', null, 'Menu tests without a stored night'), probeTable('Menu tests without a stored night', loose, '', isSample ? undefined : (p) => button('Delete', async () => { if (await confirmDelete('Delete this test?', `This removes the ${p.time} test of ${p.handler_name}.`)) { await attempt(() => api.deleteProbe(p.id)); await app.refresh() } }, 'plain', { 'aria-label': `Delete the ${p.time} test` }))] : null,
       isSample ? null : [h('h2', null, 'Storage'), h('div', { class: 'fields' }, h('label', { for: 'keep' }, 'Keep history for', keep)),
         h('p', null, 'Daybreak stores nights, tests and your notes. It does not store the report file, your PC name or file locations. Daybreak sends none of it anywhere.'),
