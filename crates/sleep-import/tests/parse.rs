@@ -253,3 +253,26 @@ fn names_keep_an_ordinary_hash_and_still_lose_serial_numbers() {
         assert_eq!(clean_name(raw), "USB device VID_1234&PID_9");
     }
 }
+
+#[test]
+fn strips_forward_slash_extended_and_unc_paths_without_breaking_labels() {
+    assert_eq!(clean_name("C:/Users/Alice/AppData/sync.exe"), "sync.exe");
+    assert_eq!(clean_name(r"\\?\C:\Users\Alice\sync.exe"), "sync.exe");
+    assert_eq!(clean_name(r"\??\C:\Users\Alice\sync.exe"), "sync.exe");
+    assert_eq!(clean_name(r"\\fileserver\users\alice\sync.exe"), "sync.exe");
+    assert_eq!(clean_name(r"\\fileserver\share"), "Network share");
+    assert_eq!(clean_name(r"\\fileserver\share\"), "Network share");
+    assert_eq!(clean_name("C:/Users/Alice/"), "Unnamed");
+    assert_eq!(clean_name("Audio/Video"), "Audio/Video");
+}
+
+#[test]
+fn xml_booleans_are_case_insensitive() {
+    let xml = study(&row("OsStateInstance", "2026-03-09T23:00:00", 2, r#"Type="Sleep" Ac="0" Discharge="600" FullChargeCapacity="60000""#))
+        .replace("<ConnectedStandby>1</ConnectedStandby>", "<ConnectedStandby>False</ConnectedStandby>")
+        .replace("</SystemInformation>", "<RelativeCapacity>FALSE</RelativeCapacity></SystemInformation>");
+    let r = parse(xml.as_bytes()).unwrap();
+    assert_eq!(r.modern_standby, Some(false));
+    assert!(!r.relative_capacity);
+    assert_eq!(r.intervals[0].drop_mwh, Some(600.0));
+}

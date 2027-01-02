@@ -13,33 +13,46 @@ pub struct Options<'a> {
     pub private_words: &'a [String],
 }
 
-/// Removes private words regardless of case.
-pub fn redact(text: &str, words: &[String]) -> String {
-    let mut out = text.to_owned();
-    for word in words.iter().filter(|w| w.chars().count() >= 3) {
-        let needle: Vec<char> = word.to_lowercase().chars().collect();
-        let source: Vec<char> = out.chars().collect();
-        let mut result = String::new();
-        let mut i = 0;
-        while i < source.len() {
-            let hit = i + needle.len() <= source.len() && source[i..i + needle.len()].iter().zip(&needle).all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()));
-            if hit {
-                result.push_str("[removed]");
-                i += needle.len();
-            } else {
-                result.push(source[i]);
-                i += 1;
-            }
-        }
-        out = result;
+fn char_eq_ignore_case(a: char, b: char) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(&b)
+    } else {
+        a.to_lowercase().eq(b.to_lowercase())
     }
-    out
 }
 
-/// Text that came from Windows or a handler: one line, no paths, no Markdown or HTML control.
-fn cell(text: &str) -> String {
-    let mut out = String::new();
-    for c in sleep_import::clean_name(text).chars() {
+/// Removes private words regardless of case.
+pub fn redact(text: &str, words: &[String]) -> String {
+    let mut needles: Vec<Vec<char>> = words.iter().filter(|w| w.chars().count() >= 3).map(|w| w.chars().collect()).collect();
+    if needles.is_empty() {
+        return text.to_owned();
+    }
+    // Replace longest words first so e.g. "alice_smith" is removed before "alice".
+    needles.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    let source: Vec<char> = text.chars().collect();
+    let mut result = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < source.len() {
+        let matched = needles.iter().find(|needle| {
+            i + needle.len() <= source.len()
+                && source[i..i + needle.len()].iter().zip(needle.iter()).all(|(a, b)| char_eq_ignore_case(*a, *b))
+        });
+        if let Some(needle) = matched {
+            result.push_str("[removed]");
+            i += needle.len();
+        } else {
+            result.push(source[i]);
+            i += 1;
+        }
+    }
+    result
+}
+
+/// Text that came from Windows or a handler: one line, no paths, redacted before escaping Markdown or HTML control.
+fn cell(text: &str, words: &[String]) -> String {
+    let clean = redact(&sleep_import::clean_name(text), words);
+    let mut out = String::with_capacity(clean.len());
+    for c in clean.chars() {
         match c {
             '|' | '\\' | '`' | '*' | '_' | '[' | ']' | '#' | '!' => {
                 out.push('\\');
@@ -70,16 +83,26 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
         line(String::new());
     }
     line(format!("Night ending {}, {} ({}), {}, {}.", m.date, m.window, m.length, m.power.to_lowercase(), m.power_mode));
-    line(format!("Windows build: {}", m.os_build.as_deref().map_or("not reported".into(), cell)));
+    line(format!("Windows build: {}", m.os_build.as_deref().map_or("not reported".into(), |v| cell(v, o.private_words))));
     line(String::new());
     line(format!("## Battery during sleep ({})", m.sleep.evidence.label()));
     line(String::new());
     line(format!("{}: {}", m.sleep.value, m.sleep.text));
     line(String::new());
-    line("| From | To | State | Battery start | Battery end | Energy used |".into());
-    line("|---|---|---|---|---|---|".into());
+    line("| From | To | State | Battery start | Battery end | Energy used | Low power (SW) | Low power (HW) |".into());
+    line("|---|---|---|---|---|---|---|---|".into());
     for i in &m.intervals {
-        line(format!("| {} | {} | {} | {} | {} | {} |", i.from, i.to, i.state.as_str().replace('_', " "), opt(i.start_pct, "%"), opt(i.end_pct, "%"), opt(i.drop_mwh, " mWh")));
+        line(format!(
+            "| {} | {} | {} | {} | {} | {} | {} | {} |",
+            i.from,
+            i.to,
+            i.state.as_str().replace('_', " "),
+            opt(i.start_pct, "%"),
+            opt(i.end_pct, "%"),
+            opt(i.drop_mwh, " mWh"),
+            opt(i.sw_low_power_pct, "%"),
+            opt(i.hw_low_power_pct, "%")
+        ));
     }
     line(String::new());
     line(format!("Similar nights used: {}. Left out: {}.", m.matches.len(), if m.excluded_text.is_empty() { "none".into() } else { m.excluded_text.join("; ") }));
@@ -104,7 +127,7 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
         for i in &m.intervals {
             for a in &i.activities {
                 let share = a.activity.active_percent.map_or("share not reported".into(), |p| format!("active {}% of this interval", num(p)));
-                line(format!("- {} to {}: {}, {} ({})", i.from, i.to, cell(&a.activity.name), share, a.similar_text));
+                line(format!("- {} to {}: {}, {} ({})", i.from, i.to, cell(&a.activity.name, o.private_words), share, a.similar_text));
             }
         }
     } else if activity > 0 {
@@ -124,8 +147,15 @@ pub fn markdown(m: &Morning, o: &Options) -> String {
             let q = &p.probe;
             line(format!(
                 "| {} | {after} | {} | {} | {} | {} | {} | {} | {} | {} |",
-                p.time, cell(&q.handler_name), q.handler_version.as_deref().map_or("not stated".into(), cell), place(&q.fixture).map_or_else(|| cell(&q.fixture), str::to_owned),
-                t(q.activation_us), t(q.initialization_us), t(q.construction_us), t(p.total_us), p.outcome
+                p.time,
+                cell(&q.handler_name, o.private_words),
+                q.handler_version.as_deref().map_or("not stated".into(), |v| cell(v, o.private_words)),
+                place(&q.fixture).map_or_else(|| cell(&q.fixture, o.private_words), str::to_owned),
+                t(q.activation_us),
+                t(q.initialization_us),
+                t(q.construction_us),
+                t(p.total_us),
+                p.outcome
             ));
         }
     }

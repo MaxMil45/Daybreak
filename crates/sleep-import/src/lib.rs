@@ -220,11 +220,17 @@ fn hash_path(text: &str) -> bool {
 pub fn clean_name(raw: &str) -> String {
     let text = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
     let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let bytes = text.as_bytes();
-    let drive_path = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
-    if drive_path || text.to_ascii_lowercase().starts_with("\\device\\harddisk") {
+    let unc = text.starts_with("\\\\") && !text.starts_with("\\\\?\\") && !text.starts_with("\\\\.\\");
+    let device_drive = text.strip_prefix("\\\\?\\").or_else(|| text.strip_prefix("\\??\\")).unwrap_or(&text);
+    let bytes = device_drive.as_bytes();
+    let drive_path = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/');
+    if unc {
+        // A UNC path (\\server\share\...) can leak a host or share name: keep only a trailing file name.
+        let parts: Vec<&str> = text.trim_start_matches('\\').split(['\\', '/']).filter(|p| !p.is_empty()).collect();
+        text = if parts.len() >= 3 { (*parts.last().unwrap()).to_owned() } else { "Network share".into() };
+    } else if drive_path || text.to_ascii_lowercase().starts_with("\\device\\harddisk") {
         // A program path can contain a user name: keep the file name only.
-        text = text.rsplit('\\').next().unwrap_or_default().to_owned();
+        text = device_drive.rsplit(['\\', '/']).next().unwrap_or_default().to_owned();
     } else if text.contains('\\') || hash_path(&text) {
         let parts: Vec<&str> = text.split(['\\', '#']).filter(|p| !matches!(*p, "" | "?" | "." | "??")).collect();
         text = match parts.as_slice() {
@@ -440,7 +446,10 @@ pub fn parse(data: &[u8]) -> Result<Report, ImportError> {
     let relative = root
         .descendants()
         .filter(|n| n.tag_name().name() == "RelativeCapacity")
-        .any(|n| n.text().is_some_and(|t| !matches!(t.trim(), "" | "0" | "false")));
+        .any(|n| n.text().is_some_and(|t| {
+            let v = t.trim();
+            !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")
+        }));
 
     let mut warnings = Vec::new();
     let (mut rows, mut skipped, mut unknown) = (Vec::new(), 0usize, 0usize);
@@ -500,7 +509,7 @@ pub fn parse(data: &[u8]) -> Result<Report, ImportError> {
     });
     Ok(Report {
         os_build: system.and_then(|s| child_text(s, "OSBuild")).map(|b| clean_name(&b)),
-        modern_standby: system.and_then(|s| child_text(s, "ConnectedStandby")).map(|v| v != "0" && v != "false"),
+        modern_standby: system.and_then(|s| child_text(s, "ConnectedStandby")).map(|v| v != "0" && !v.eq_ignore_ascii_case("false")),
         relative_capacity: relative,
         offset_source,
         intervals,

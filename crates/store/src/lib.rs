@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sleep_import::{Activity, Interval, Report, State};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 pub const SCHEMA_VERSION: i64 = 1;
@@ -251,16 +251,41 @@ impl Store {
 
     /// Newest first, with intervals.
     pub fn nights(&self) -> Result<Vec<Night>> {
-        let mut nights: Vec<Night> = self.db.prepare_cached("SELECT * FROM night ORDER BY resume_utc DESC, id DESC")?.query_map([], read_night)?.collect::<rusqlite::Result<_>>()?;
-        let mut rows = self.db.prepare_cached("SELECT * FROM interval WHERE night_id=? ORDER BY start_utc")?;
-        let mut acts = self.db.prepare_cached("SELECT name, kind, active_percent, active_ms FROM activity WHERE interval_id=? ORDER BY rowid")?;
-        for night in &mut nights {
-            let found: Vec<(i64, Interval)> = rows.query_map([night.id], read_interval)?.collect::<rusqlite::Result<_>>()?;
-            for (id, mut interval) in found {
-                interval.activities = acts
-                    .query_map([id], |r| Ok(Activity { name: r.get(0)?, kind: r.get(1)?, active_percent: r.get(2)?, active_ms: r.get(3)? }))?
-                    .collect::<rusqlite::Result<_>>()?;
-                night.intervals.push(interval);
+        let mut nights: Vec<Night> = self
+            .db
+            .prepare_cached("SELECT * FROM night ORDER BY resume_utc DESC, id DESC")?
+            .query_map([], read_night)?
+            .collect::<rusqlite::Result<_>>()?;
+        if nights.is_empty() {
+            return Ok(nights);
+        }
+        let night_pos: HashMap<i64, usize> = nights.iter().enumerate().map(|(idx, n)| (n.id, idx)).collect();
+        let mut interval_pos: HashMap<i64, (usize, usize)> = HashMap::new();
+        {
+            let mut stmt = self.db.prepare_cached("SELECT * FROM interval ORDER BY night_id, start_utc, id")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>("night_id")?, read_interval(r)?)))?;
+            for row in rows {
+                let (night_id, (interval_id, interval)) = row?;
+                if let Some(&ni) = night_pos.get(&night_id) {
+                    let ii = nights[ni].intervals.len();
+                    nights[ni].intervals.push(interval);
+                    interval_pos.insert(interval_id, (ni, ii));
+                }
+            }
+        }
+        if !interval_pos.is_empty() {
+            let mut stmt = self.db.prepare_cached("SELECT interval_id, name, kind, active_percent, active_ms FROM activity ORDER BY interval_id, rowid")?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    Activity { name: r.get(1)?, kind: r.get(2)?, active_percent: r.get(3)?, active_ms: r.get(4)? },
+                ))
+            })?;
+            for row in rows {
+                let (interval_id, activity) = row?;
+                if let Some(&(ni, ii)) = interval_pos.get(&interval_id) {
+                    nights[ni].intervals[ii].activities.push(activity);
+                }
             }
         }
         Ok(nights)

@@ -142,9 +142,19 @@ export function handlerPicker(onchange: (h: Handler | null) => void) {
       c.registered_for.length ? h('p', null, `Registered for: ${c.registered_for.join(', ')}.`) : ''] : []))
     changed()
   }
+  let loadTurn = 0
+  let loading = false
   const load = async () => {
+    const mine = ++loadTurn
+    loading = true
+    list.disabled = true
     state.extension = types.value
-    handlers = (await attempt(() => api.handlers(types.value))) ?? []
+    if (mine > 1) changed()
+    const found = (await attempt(() => api.handlers(types.value))) ?? []
+    if (mine !== loadTurn) return
+    loading = false
+    list.disabled = false
+    handlers = found
     const usable = handlers.filter((x) => !x.unsupported)
     const group = (label: string, some: Handler[]) => (some.length ? h('optgroup', { label }, some.map((x) => h('option', { value: x.id }, x.name))) : null)
     list.replaceChildren(...[group('Test handlers made for Daybreak', usable.filter((x) => x.controlled)), group('Installed on this PC', usable.filter((x) => !x.controlled))].filter((x) => x !== null))
@@ -161,6 +171,7 @@ export function handlerPicker(onchange: (h: Handler | null) => void) {
     ready,
     element: h('div', { class: 'picker' }, h('div', { class: 'fields' }, h('label', { for: 'file-type' }, 'Right-click on', types), h('label', { for: 'handler' }, 'Handler', list)), about, consent, skipped),
     value: () => {
+      if (loading) return null
       const c = current()
       return c && (c.controlled || consentBox.checked) ? { handler_id: c.id, extension: types.value, consent: c.controlled ? null : c.id } : null
     },
